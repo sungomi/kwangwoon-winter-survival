@@ -262,6 +262,49 @@ export function getTerrainMeshHeight(x, z) {
   return buildingPadHeight(x, z, natural);
 }
 
+/* Snow ground mesh layout (PlaneGeometry(SIZE, SIZE, SEGMENTS, SEGMENTS) rotated flat) */
+export const TERRAIN_MESH_SIZE = 1200;
+export const TERRAIN_MESH_SEGMENTS = 400;
+const LATTICE = TERRAIN_MESH_SIZE / TERRAIN_MESH_SEGMENTS;
+const LATTICE_ORIGIN = -TERRAIN_MESH_SIZE / 2;
+
+/**
+ * Triangle positions for a ground overlay (grass, lawn) that lies exactly parallel to the snow mesh:
+ * same lattice, same diagonal, same heights, lifted by `offset`. A patch sampled on any other grid
+ * cuts through the snow wherever the real DEM curves.
+ */
+export function terrainPatchPositions(polygon, offset) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [x, z] of polygon) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  const i0 = Math.floor((minX - LATTICE_ORIGIN) / LATTICE);
+  const i1 = Math.ceil((maxX - LATTICE_ORIGIN) / LATTICE);
+  const j0 = Math.floor((minZ - LATTICE_ORIGIN) / LATTICE);
+  const j1 = Math.ceil((maxZ - LATTICE_ORIGIN) / LATTICE);
+  const pos = [];
+  const h = (x, z) => getTerrainMeshHeight(x, z) + offset;
+  for (let i = i0; i < i1; i++) {
+    const x0 = LATTICE_ORIGIN + i * LATTICE;
+    const x1 = x0 + LATTICE;
+    for (let j = j0; j < j1; j++) {
+      const z0 = LATTICE_ORIGIN + j * LATTICE;
+      const z1 = z0 + LATTICE;
+      if (!pointInPoly2D(x0 + LATTICE / 2, z0 + LATTICE / 2, polygon)) continue;
+      // Matches PlaneGeometry's split: (a, b, d) + (b, c, d) with a=(x0,z0) b=(x0,z1) c=(x1,z1) d=(x1,z0)
+      const a = [x0, h(x0, z0), z0];
+      const b = [x0, h(x0, z1), z1];
+      const c = [x1, h(x1, z1), z1];
+      const d = [x1, h(x1, z0), z0];
+      pos.push(...a, ...b, ...d, ...b, ...c, ...d);
+    }
+  }
+  return pos;
+}
+
 /** Lowest terrain height under a polygon footprint (used to sink building foundations). */
 export function getFootprintMinHeight(polygon) {
   let min = Infinity;

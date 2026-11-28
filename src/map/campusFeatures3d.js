@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getTerrainHeight, getNaturalHeight, PLAZA_LEVEL, STAIR_FLIGHTS } from './terrain.js';
+import { getTerrainHeight, getNaturalHeight, PLAZA_LEVEL, STAIR_FLIGHTS, terrainPatchPositions } from './terrain.js';
 import { placeGates } from './gates.js';
 import { PLAZA, TERRACES, LIBRARY_LAWN, LIBRARY, ENTRANCES } from '../data/campusFeatures.js';
 
@@ -28,6 +28,20 @@ const M = {
   gateStone: new THREE.MeshLambertMaterial({ color: '#9c968d' }),
   booth: new THREE.MeshLambertMaterial({ color: '#e5e1da' }),
 };
+
+/* Hand-placed retaining walls are only built where the real DEM supports them. */
+const MIN_RETAINING_DROP = 1.0; // the low side must sit at least this far below the wall top (m)
+const MAX_RETAINED_GAP = 1.2; // the retained (high) side must be within this of the wall top (m)
+
+/** Mean of (topY - ground) over 9 samples along a line; `at(t)` maps t in [0,1] to [x, z]. */
+function meanDrop(topY, at) {
+  let sum = 0;
+  for (let i = 0; i <= 8; i++) {
+    const [x, z] = at(i / 8);
+    sum += topY - getTerrainHeight(x, z);
+  }
+  return sum / 9;
+}
 
 /** Clean flat-faced extruded triangular pediment (no pinched cone creases). */
 function createPedimentGeometry(width, height, depth) {
@@ -501,11 +515,16 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
       batch.add(pedGeo, M.booth, V(ax + nx * 0.45, gy + atriumH + 1.95, az + nz * 0.45), -ang);
     }
 
-    // ---- 화도관 절벽 석축 옹벽 + 전면 테라스 + 정면 대계단 (Hwado Hall towers on a sheer cliff retaining wall!) ----
-    {
+    // ---- 화도관 절벽 석축 옹벽 + 전면 테라스 + 정면 대계단 ----
+    // Only built where the real DEM actually drops away south of the terrace. With real elevation the lawn
+    // can sit level with or above 화도관's floor; a "cliff" there would be buried and its stairs would dig a pit.
+    const hwWallZ = -52.5;
+    const hwDrop = meanDrop(hwado.baseY, (t) => [10 + 72 * t, hwWallZ + 4]);
+    const hwDeckGap = meanDrop(hwado.baseY, (t) => [10 + 72 * t, hwWallZ - 4.7]);
+    if (hwDrop >= MIN_RETAINING_DROP && Math.abs(hwDeckGap) <= MAX_RETAINED_GAP) {
       const cliffRockMat = new THREE.MeshLambertMaterial({ color: '#5b5e63' });
       const wallTopY = hwado.baseY + 0.06;
-      const wallZ = -52.5;
+      const wallZ = hwWallZ;
       const xStart = 10;
       const xEnd = 82;
       const stairX0 = 39;
@@ -624,6 +643,11 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     const topY = bima.baseY + 0.05;
     // Split cleanly around the plaza-to-bima grand staircase (z = 14..24)
     for (const [za, zb] of [[-14, 13.5], [24.5, 48]]) {
+      // A retaining wall needs the plaza side (west) to fall away AND the 비마관 side (east) to actually be up at
+      // its top; otherwise it would be a free-standing slab on level ground.
+      const westDrop = meanDrop(topY, (t) => [wallX - 2, za + (zb - za) * t]);
+      const eastGap = meanDrop(topY, (t) => [wallX + 2, za + (zb - za) * t]);
+      if (westDrop < MIN_RETAINING_DROP || Math.abs(eastGap) > MAX_RETAINED_GAP) continue;
       const span = zb - za;
       const midZ = (za + zb) * 0.5;
       const lowY = Math.min(getNaturalHeight(wallX - 2, za), getNaturalHeight(wallX - 2, zb)) - 2.0;
@@ -678,9 +702,9 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     worldGroup.add(mapSign);
   }
 
-  // Library lawn garden with crossing paths (fine 1.5m grid lifted cleanly above terrain)
+  // Library lawn garden with crossing paths (on the snow mesh lattice, so it hugs the ground with no lip)
   {
-    const lawn = tessellateOnTerrain(LIBRARY_LAWN.polygon, 1.5, 0.22);
+    const lawn = tessellateOnTerrain(LIBRARY_LAWN.polygon, 0.08);
     if (lawn) batch.add(lawn, M.lawn, V(0, 0, 0));
     for (const [[x1, z1], [x2, z2]] of LIBRARY_LAWN.paths) {
       const len = Math.hypot(x2 - x1, z2 - z1);
@@ -873,31 +897,8 @@ function nearestRoadDir(roads, px, pz) {
 }
 
 /** Grid-tessellated polygon whose vertices sit on the terrain (+offset). */
-function tessellateOnTerrain(polygon, cell, offset) {
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const [x, z] of polygon) {
-    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
-  }
-  const inside = (px, pz) => {
-    let ins = false;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-      const [xi, zi] = polygon[i];
-      const [xj, zj] = polygon[j];
-      if (zi > pz !== zj > pz && px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-9) + xi) ins = !ins;
-    }
-    return ins;
-  };
-  const pos = [];
-  for (let x = minX; x < maxX; x += cell) {
-    for (let z = minZ; z < maxZ; z += cell) {
-      if (!inside(x + cell / 2, z + cell / 2)) continue;
-      const q = [
-        [x, z], [x + cell, z], [x + cell, z + cell], [x, z + cell],
-      ].map(([px, pz]) => [px, getTerrainHeight(px, pz) + offset, pz]);
-      pos.push(...q[0], ...q[2], ...q[1], ...q[0], ...q[3], ...q[2]);
-    }
-  }
+function tessellateOnTerrain(polygon, offset) {
+  const pos = terrainPatchPositions(polygon, offset);
   if (!pos.length) return null;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

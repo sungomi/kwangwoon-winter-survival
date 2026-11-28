@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import { createBuildingFacadeTexture, createPitchTexture } from './textures.js';
-import { getTerrainHeight, getTerrainMeshHeight, getFootprintMinHeight, registerBuildingPads } from './terrain.js';
+import {
+  getTerrainHeight,
+  getTerrainMeshHeight,
+  getFootprintMinHeight,
+  registerBuildingPads,
+  terrainPatchPositions,
+  TERRAIN_MESH_SIZE,
+  TERRAIN_MESH_SEGMENTS,
+} from './terrain.js';
 import { createStaticBatcher } from '../utils/mergeByMaterial.js';
 import { buildCampusFeatures } from './campusFeatures3d.js';
 import { isEnterableCampusBuilding, buildEnterableBuilding, LOBBY_HEIGHT } from './buildingInteriors.js';
@@ -169,7 +177,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
   const ORIGIN = new THREE.Vector3();
 
   // Snowy winter hilly terrain plane (3m grid spacing < 4.2m building pad apron -> zero wall slicing)
-  const groundGeo = new THREE.PlaneGeometry(1200, 1200, 400, 400);
+  const groundGeo = new THREE.PlaneGeometry(TERRAIN_MESH_SIZE, TERRAIN_MESH_SIZE, TERRAIN_MESH_SEGMENTS, TERRAIN_MESH_SEGMENTS);
   groundGeo.rotateX(-Math.PI / 2);
   const gPos = groundGeo.attributes.position;
   for (let i = 0; i < gPos.count; i++) {
@@ -183,26 +191,11 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
   ground.receiveShadow = true;
   worldGroup.add(ground);
 
-  // Snowy grass & plazas (grid-tessellated so terrain hills never poke through)
+  // Snowy grass & plazas, laid on the snow mesh's own lattice so terrain never pokes through
   const grassMat = new THREE.MeshLambertMaterial({ color: '#9ec2ad', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   for (const g of mapData.grasses || []) {
     if (g.polygon.length < 3) continue;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (const [x, z] of g.polygon) {
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-    }
-    const cell = 4;
-    const verts = [];
-    for (let x = minX; x < maxX; x += cell) {
-      for (let z = minZ; z < maxZ; z += cell) {
-        if (!pointInPoly(x + cell * 0.5, z + cell * 0.5, g.polygon)) continue;
-        const q = [
-          [x, z], [x + cell, z], [x + cell, z + cell], [x, z + cell],
-        ].map(([px, pz]) => [px, getTerrainHeight(px, pz) + 0.09, pz]);
-        verts.push(...q[0], ...q[2], ...q[1], ...q[0], ...q[3], ...q[2]);
-      }
-    }
+    const verts = terrainPatchPositions(g.polygon, 0.07);
     if (!verts.length) continue;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
