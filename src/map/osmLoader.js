@@ -176,10 +176,12 @@ function loadGeoJson(geojson) {
     if (props.highway && geom.type === 'LineString' && geom.coordinates.length >= 2) {
       const width =
         props.highway === 'primary' || props.highway === 'secondary'
-          ? 11
+          ? 14.5
+          : props.highway === 'tertiary'
+          ? 13.5 // 광운로 (wide 2-lane campus avenue + sidewalks in front of 80주년기념관 & 복지관)
           : props.highway === 'footway' || props.highway === 'path' || props.highway === 'steps'
-          ? 3.2
-          : 6.5;
+          ? 3.4
+          : 7.5;
       roads.push({
         width,
         points: geom.coordinates.map(project),
@@ -347,8 +349,53 @@ function fillWolgyeResidential(existingBuildings, roads, outlines, woods, pitche
   const grassPolys = (grasses || []).map((g) => g.polygon);
   const pitchPolys = (pitches || []).map((p) => p.polygon).filter(Boolean);
 
-  const MAX_ADDED = 260;
+  const MAX_ADDED = 280;
   let added = 0;
+
+  // 0) Hand-placed street-front commercial/villa buildings directly across 광운로 from 80주년기념관 (도서관 반대편 상가/주택)
+  const kwangwoonRoAng = Math.atan2(-63 - 49, -35 - -93);
+  const oppositeLibrarySpecs = [
+    { cx: -67, cz: -32, w: 14, d: 10, h: 13.5, facadeType: 'stone_modern', wallColor: '#d9d2c7', roofColor: '#528c68' },
+    { cx: -57, cz: -52, w: 15, d: 10.5, h: 15.0, facadeType: 'curtainwall', wallColor: '#cfd6de', roofColor: '#6c757d' },
+    { cx: -46, cz: -72, w: 14, d: 10, h: 12.5, facadeType: 'brick', wallColor: '#a35142', roofColor: '#4e8a64' },
+    { cx: -35, cz: -92, w: 15, d: 10.5, h: 14.0, facadeType: 'villa', wallColor: '#dfd5c6', roofColor: '#528c68' },
+    { cx: -84, cz: -20, w: 13, d: 10, h: 12.0, facadeType: 'brick', wallColor: '#944a3d', roofColor: '#4e8a64' },
+    { cx: -80, cz: -44, w: 14, d: 10, h: 13.0, facadeType: 'villa', wallColor: '#e4ddd2', roofColor: '#c8cdd3' },
+    { cx: -70, cz: -64, w: 14, d: 10, h: 14.5, facadeType: 'stone_modern', wallColor: '#d6cfc2', roofColor: '#4c80a6' },
+    { cx: -58, cz: -84, w: 13.5, d: 9.5, h: 11.5, facadeType: 'brick', wallColor: '#a35142', roofColor: '#528c68' },
+  ];
+  for (const sp of oppositeLibrarySpecs) {
+    const cs = Math.cos(kwangwoonRoAng);
+    const sn = Math.sin(kwangwoonRoAng);
+    const hw = sp.w * 0.5;
+    const hd = sp.d * 0.5;
+    const corners = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([lx, lz]) => [
+      sp.cx + lx * cs - lz * sn,
+      sp.cz + lx * sn + lz * cs,
+    ]);
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [px, pz] of corners) {
+      if (px < minX) minX = px; if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
+    }
+    // Skip if overlapping an existing OSM building
+    if (occupied.some((o) => maxX + 1.5 > o.minX && minX - 1.5 < o.maxX && maxZ + 1.5 > o.minZ && minZ - 1.5 < o.maxZ)) continue;
+    occupied.push({ minX, maxX, minZ, maxZ });
+    result.push({
+      id: `fill_res_opp_${added}`,
+      name: null,
+      isCampus: false,
+      facadeType: sp.facadeType,
+      roofStyle: null,
+      height: sp.h,
+      roofColor: sp.roofColor,
+      wallColor: sp.wallColor,
+      plinthColor: '#7b7f85',
+      polygon: corners,
+    });
+    added++;
+  }
+
   const step = 21;
 
   for (let gx = -360; gx <= 400 && added < MAX_ADDED; gx += step) {
@@ -356,8 +403,8 @@ function fillWolgyeResidential(existingBuildings, roads, outlines, woods, pitche
       const cx = gx + (rand() - 0.5) * 9;
       const cz = gz + (rand() - 0.5) * 9;
 
-      // Stay outside campus (with generous margin), forest, parks, and pitches
-      if (nearCampus(cx, cz, 11)) continue;
+      // Stay outside campus, forest, parks, and pitches
+      if (nearCampus(cx, cz, 5.5)) continue;
       if (insideAnyPoly(cx, cz, woods)) continue;
       if (insideAnyPoly(cx, cz, grassPolys)) continue;
       if (insideAnyPoly(cx, cz, pitchPolys)) continue;
@@ -529,7 +576,9 @@ function buildFences(outlines, mapped, roads, buildings = []) {
 
   function pointBlockedForFence(x, z) {
     if (pointNearAnyBuilding(x, z, buildingMeta, 2.8)) return true;
-    // Keep stairs approaches (plaza-west, library-front) 100% open
+    // Keep the entire open stair corridor between 복지관 and 80주년 기념관 100% free of fences!
+    if (x > -66 && x < -34 && z > -26 && z < 8) return true;
+    // Keep all grand staircase approaches 100% open
     for (const st of STAIRS) {
       const dx = st.b[0] - st.a[0];
       const dz = st.b[1] - st.a[1];
@@ -538,7 +587,7 @@ function buildFences(outlines, mapped, roads, buildings = []) {
       const rx = x - st.a[0], rz = z - st.a[1];
       const along = rx * ux + rz * uz;
       const across = Math.abs(-rx * uz + rz * ux);
-      if (along > -5.5 && along < len + 3.5 && across < st.width * 0.5 + 3.0) return true;
+      if (along > -6.5 && along < len + 4.0 && across < st.width * 0.5 + 3.5) return true;
     }
     // Never run a fence down or across an asphalt road
     for (const r of roads) {
@@ -615,11 +664,13 @@ function buildFences(outlines, mapped, roads, buildings = []) {
 
       function pushPiece(t0, t1) {
         if ((t1 - t0) * len < 1.2) return;
-        emitClippedSegment(
-          'campus',
-          [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0],
-          [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1]
-        );
+        const pa = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0];
+        const pb = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+        const mx = (pa[0] + pb[0]) * 0.5;
+        const mz = (pa[1] + pb[1]) * 0.5;
+        // 복지관 옆 샛길(남서측 골목) 구간은 철제 울타리가 아닌 실물 콘크리트/석재 담장(wall)으로 처리
+        const isBokjiAlley = mx > -82 && mx < -38 && mz > 26 && mz < 84;
+        emitClippedSegment(isBokjiAlley ? 'wall' : 'campus', pa, pb);
       }
     }
   });
@@ -628,6 +679,8 @@ function buildFences(outlines, mapped, roads, buildings = []) {
       emitClippedSegment(m.type, m.points[i], m.points[i + 1]);
     }
   }
+  // 복지관 옆 샛길(정문 남동측 좁은 골목) 반대편 옹벽 담장
+  fences.push({ type: 'wall', a: [-42, 74], b: [-63, 57] });
   return fences;
 }
 
