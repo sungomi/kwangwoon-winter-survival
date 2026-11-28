@@ -167,8 +167,12 @@ export function registerBuildingPads(buildings) {
 
     // Level pad biased toward the upper-middle of the slope so the uphill side is never buried
     // and the downhill side gets a clean granite retaining plinth.
+    // Real Kwangwoon landmarks sitting atop architectural stone retaining walls (석축/옹벽):
     const diff = maxH - minH;
-    const padY = diff < 0.8 ? (sumH + ch) / (poly.length + 1) : minH + diff * 0.68;
+    let padY = diff < 0.8 ? (sumH + ch) / (poly.length + 1) : minH + diff * 0.68;
+    if (b.name === '화도관') padY += 1.8;
+    else if (b.name === '80주년 기념관') padY += 1.7;
+    else if (b.name === '비마관') padY += 0.6;
 
     b.padY = padY;
     b.minNaturalY = minH;

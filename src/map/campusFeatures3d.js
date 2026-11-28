@@ -500,6 +500,171 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
       const pedGeo = createPedimentGeometry(15.2, 3.2, 2.2);
       batch.add(pedGeo, M.booth, V(ax + nx * 0.45, gy + atriumH + 1.95, az + nz * 0.45), -ang);
     }
+
+    // ---- 화도관 석축 옹벽 + 전면 테라스 + 정면 대계단 (Hwado Hall sits atop a grand stone retaining wall!) ----
+    {
+      const wallTopY = hwado.baseY + 0.06;
+      const wallZ = -52.5;
+      const xStart = 12;
+      const xEnd = 78;
+      const stairX0 = 39;
+      const stairX1 = 49;
+      // Solid dressed-granite retaining wall split cleanly at the central grand staircase
+      for (const [xa, xb] of [[xStart, stairX0], [stairX1, xEnd]]) {
+        const span = xb - xa;
+        const midX = (xa + xb) * 0.5;
+        const groundLow = Math.min(getNaturalHeight(xa, wallZ), getNaturalHeight(xb, wallZ)) - 2.0;
+        const wH = Math.max(2.5, wallTopY - groundLow);
+        batch.add(new THREE.BoxGeometry(span, wH, 1.4), M.granite, V(midX, wallTopY - wH * 0.5, wallZ));
+        batch.add(new THREE.BoxGeometry(span + 0.2, 0.24, 1.65), M.graniteDark, V(midX, wallTopY + 0.12, wallZ));
+        batch.add(new THREE.BoxGeometry(span, 0.08, 0.08), M.rail, V(midX, wallTopY + 1.08, wallZ + 0.55));
+        batch.add(new THREE.BoxGeometry(span, 0.05, 0.06), M.rail, V(midX, wallTopY + 0.65, wallZ + 0.55));
+        // Architectural stone buttresses along the retaining wall face
+        const buttresses = Math.max(2, Math.floor(span / 6.5));
+        for (let k = 0; k <= buttresses; k++) {
+          const bx = xa + (span * k) / buttresses;
+          batch.add(new THREE.BoxGeometry(0.65, wH, 0.55), M.graniteDark, V(bx, wallTopY - wH * 0.5, wallZ + 0.85));
+          batch.add(new THREE.BoxGeometry(0.08, 0.96, 0.08), M.rail, V(bx, wallTopY + 0.6, wallZ + 0.55));
+        }
+        extraWalls.push({ type: 'invisible', a: [xa, wallZ + 0.55], b: [xb, wallZ + 0.55], baseY: groundLow, maxY: wallTopY + 1.25 });
+      }
+      // Paved granite terrace deck between the retaining wall and 화도관 facade
+      batch.add(new THREE.BoxGeometry(xEnd - xStart, 0.22, 8.5), M.paving, V((xStart + xEnd) * 0.5, wallTopY - 0.11, wallZ - 4.2));
+      extraSurfaces.push({
+        type: 'box',
+        minX: xStart,
+        maxX: xEnd,
+        minZ: wallZ - 8.5,
+        maxZ: wallZ + 0.4,
+        topY: wallTopY,
+      });
+      // Grand central staircase climbing through the 화도관 retaining wall from the lawn up to the terrace
+      const stMidX = (stairX0 + stairX1) * 0.5;
+      const stW = stairX1 - stairX0;
+      const stZBot = wallZ + 7.5;
+      const stZTop = wallZ - 0.4;
+      const stHBot = getTerrainHeight(stMidX, stZBot);
+      const stSteps = 14;
+      const stRun = (stZBot - stZTop) / stSteps;
+      for (let k = 0; k < stSteps; k++) {
+        const t = (k + 0.5) / stSteps;
+        const sy = stHBot + (wallTopY - stHBot) * ((k + 1) / stSteps);
+        const sz = stZBot - (stZBot - stZTop) * t;
+        const sh = Math.max(0.5, sy - (stHBot - 2.5));
+        batch.add(new THREE.BoxGeometry(stW, sh, stRun + 0.08), M.granite, V(stMidX, (stHBot - 2.5) + sh * 0.5, sz));
+        batch.add(new THREE.BoxGeometry(stW - 0.16, 0.03, stRun * 0.9), M.snow, V(stMidX, sy + 0.015, sz));
+      }
+      extraSurfaces.push({
+        type: 'ramp',
+        ax: stMidX,
+        az: stZBot,
+        bx: stMidX,
+        bz: stZTop,
+        width: stW,
+        hA: stHBot,
+        hB: wallTopY,
+      });
+    }
+  }
+
+  /* ------------------------------ 80주년기념관(도서관) 석축 기단 옹벽 + 테라스 ------------------------------ */
+  if (library) {
+    const podiumY = library.baseY + 0.05;
+    const poly = library.polygon;
+    // Wrap architectural dressed-granite retaining wall around the elevated library podium
+    for (let i = 0; i < poly.length; i++) {
+      const p1 = poly[i];
+      const p2 = poly[(i + 1) % poly.length];
+      const dx = p2[0] - p1[0];
+      const dz = p2[1] - p1[1];
+      const len = Math.hypot(dx, dz);
+      if (len < 6) continue;
+      const mx = (p1[0] + p2[0]) * 0.5;
+      const mz = (p1[1] + p2[1]) * 0.5;
+      let nx = -dz / len;
+      let nz = dx / len;
+      if ((mx - library.bounds.cx) * nx + (mz - library.bounds.cz) * nz < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      const outX = mx + nx * 3.4;
+      const outZ = mz + nz * 3.4;
+      const natOut = getNaturalHeight(outX, outZ);
+      if (podiumY - natOut < 0.8) continue; // only build retaining wall where podium rises above slope
+      const ang = Math.atan2(dz, dx);
+      const wH = Math.max(1.8, podiumY - (natOut - 2.0));
+      // Raised granite terrace apron + retaining wall face + buttresses
+      batch.add(new THREE.BoxGeometry(len + 1.0, wH, 3.6), M.granite, V(mx + nx * 1.8, podiumY - wH * 0.5, mz + nz * 1.8), -ang);
+      batch.add(new THREE.BoxGeometry(len + 1.2, 0.2, 3.8), M.paving, V(mx + nx * 1.8, podiumY + 0.05, mz + nz * 1.8), -ang);
+      const pilCount = Math.max(2, Math.floor(len / 8));
+      for (let k = 0; k <= pilCount; k++) {
+        const t = k / pilCount;
+        const bx = p1[0] + dx * t + nx * 3.65;
+        const bz = p1[1] + dz * t + nz * 3.65;
+        batch.add(new THREE.BoxGeometry(0.55, wH, 0.45), M.graniteDark, V(bx, podiumY - wH * 0.5, bz), -ang);
+      }
+    }
+  }
+
+  /* ------------------------------ 비마관 서측 석축 옹벽 (East retaining wall overlooking 광운스퀘어) ------------------------------ */
+  const bima = buildings.find((b) => b.name === '비마관');
+  if (bima) {
+    const wallX = 42.5;
+    const topY = bima.baseY + 0.05;
+    // Split cleanly around the plaza-to-bima grand staircase (z = 14..24)
+    for (const [za, zb] of [[-14, 13.5], [24.5, 48]]) {
+      const span = zb - za;
+      const midZ = (za + zb) * 0.5;
+      const lowY = Math.min(getNaturalHeight(wallX - 2, za), getNaturalHeight(wallX - 2, zb)) - 2.0;
+      const wH = Math.max(3.0, topY - lowY);
+      batch.add(new THREE.BoxGeometry(1.4, wH, span), M.granite, V(wallX, topY - wH * 0.5, midZ));
+      batch.add(new THREE.BoxGeometry(1.65, 0.24, span + 0.2), M.graniteDark, V(wallX, topY + 0.12, midZ));
+      batch.add(new THREE.BoxGeometry(0.08, 0.08, span), M.rail, V(wallX - 0.55, topY + 1.08, midZ));
+      const bCount = Math.max(2, Math.floor(span / 6.5));
+      for (let k = 0; k <= bCount; k++) {
+        const bz = za + (span * k) / bCount;
+        batch.add(new THREE.BoxGeometry(0.55, wH, 0.65), M.graniteDark, V(wallX - 0.85, topY - wH * 0.5, bz));
+        batch.add(new THREE.BoxGeometry(0.08, 0.96, 0.08), M.rail, V(wallX - 0.55, topY + 0.6, bz));
+      }
+      extraWalls.push({ type: 'invisible', a: [wallX - 0.55, za], b: [wallX - 0.55, zb], baseY: lowY, maxY: topY + 1.25 });
+    }
+  }
+
+  /* ------------------------------ 교내 캠퍼스 디테일 (가로등, 안내판, 정문 셔틀 정류장, 볼라드) ------------------------------ */
+  {
+    const lampPoleMat = new THREE.MeshLambertMaterial({ color: '#1e293b' });
+    const lampBulbMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+    const benchWoodMat = new THREE.MeshLambertMaterial({ color: '#8a5a36' });
+    // Avenue streetlamps along main campus walkways (정문 -> 광운스퀘어 -> 도서관 -> 화도관 -> 비마관)
+    const avenueLamps = [
+      [-64, 52], [-44, 34], [-22, 12], [-18, -8], [4, -18],
+      [22, -32], [32, -46], [56, -46], [26, 8], [26, 30],
+      [4, 54], [-14, 62], [62, 62], [108, 60], [-88, 28],
+    ];
+    for (const [lx, lz] of avenueLamps) {
+      const ly = getTerrainHeight(lx, lz);
+      batch.add(new THREE.CylinderGeometry(0.1, 0.15, 4.8, 8), lampPoleMat, V(lx, ly + 2.4, lz));
+      batch.add(new THREE.SphereGeometry(0.32, 8, 8), lampBulbMat, V(lx, ly + 4.9, lz));
+    }
+    // Campus benches along walkways & library lawn
+    const campusBenches = [
+      [14, -22, 0.1], [34, -24, -0.1], [22, -52, 0.05], [56, -50, -0.05],
+      [-20, 44, 0.3], [12, 46, -0.25], [38, 6, Math.PI / 2], [38, 32, Math.PI / 2],
+    ];
+    for (const [bx, bz, rot] of campusBenches) {
+      const by = getTerrainHeight(bx, bz);
+      batch.add(new THREE.BoxGeometry(2.6, 0.14, 0.65), benchWoodMat, V(bx, by + 0.52, bz), rot);
+      batch.add(new THREE.BoxGeometry(2.6, 0.42, 0.12), benchWoodMat, V(bx, by + 0.82, bz), rot);
+      batch.add(new THREE.BoxGeometry(2.5, 0.08, 0.58), M.snow, V(bx, by + 0.62, bz), rot);
+    }
+    // Campus map kiosk near 정문 / 광운스퀘어
+    const kx = -28, kz = 16;
+    const ky = getTerrainHeight(kx, kz);
+    batch.add(new THREE.BoxGeometry(2.4, 2.2, 0.25), M.frame, V(kx, ky + 1.3, kz), 0.35);
+    const mapSign = signMesh(2.1, 1.4, signTexture('광운대학교 캠퍼스맵', '화도관 · 80주년기념관 · 노천극장 · 비마관', { bg: '#1e3a5f', accent: '#38bdf8' }));
+    mapSign.position.set(kx + Math.sin(0.35) * 0.16, ky + 1.45, kz + Math.cos(0.35) * 0.16);
+    mapSign.rotation.y = 0.35;
+    worldGroup.add(mapSign);
   }
 
   // Library lawn garden with crossing paths (fine 1.5m grid lifted cleanly above terrain)

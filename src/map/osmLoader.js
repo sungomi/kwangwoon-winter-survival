@@ -255,16 +255,195 @@ function loadGeoJson(geojson) {
   }
 
   if (cleanBuildings.length < 5) return getKwangwoonFallbackMap();
+
+  // Fill sparse off-campus Wolgye-dong blocks with authentic Korean villas & apartments
+  const filledBuildings = fillWolgyeResidential(cleanBuildings, roads, CAMPUS_OUTLINES, WOODS, pitches, grasses);
+
   return {
-    buildings: cleanBuildings,
+    buildings: filledBuildings,
     roads,
     pitches,
     grasses,
     trees,
     campusOutlines: CAMPUS_OUTLINES,
-    barriers: buildFences(CAMPUS_OUTLINES, MAPPED_BARRIERS, roads, cleanBuildings),
+    barriers: buildFences(CAMPUS_OUTLINES, MAPPED_BARRIERS, roads, filledBuildings),
     woods: WOODS,
   };
+}
+
+/**
+ * Deterministically populates sparse off-campus Wolgye-dong urban blocks with realistic Korean
+ * multi-family villas (다세대/연립주택), corner shops, and mid-rise apartments while keeping
+ * the campus interior, 영축산 forest, roads, and existing OSM buildings 100% untouched.
+ */
+function fillWolgyeResidential(existingBuildings, roads, outlines, woods, pitches, grasses) {
+  const result = [...existingBuildings];
+
+  // Deterministic PRNG
+  let seed = 20261128;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // Precompute existing building AABBs for fast clearance checks
+  const occupied = existingBuildings.map((b) => {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [x, z] of b.polygon) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    return { minX, maxX, minZ, maxZ };
+  });
+
+  const insideAnyPoly = (x, z, polys) => {
+    for (const poly of polys || []) {
+      if (poly && poly.length >= 3 && pointInPoly2D(x, z, poly)) return true;
+    }
+    return false;
+  };
+
+  const nearCampus = (x, z, pad) => {
+    for (const ring of outlines || []) {
+      if (pointInPoly2D(x, z, ring)) return true;
+      for (let i = 0; i < ring.length; i++) {
+        const p1 = ring[i], p2 = ring[(i + 1) % ring.length];
+        const dx = p2[0] - p1[0], dz = p2[1] - p1[1];
+        const l2 = dx * dx + dz * dz;
+        let t = l2 > 1e-6 ? ((x - p1[0]) * dx + (z - p1[1]) * dz) / l2 : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        if (Math.hypot(x - (p1[0] + dx * t), z - (p1[1] + dz * t)) < pad) return true;
+      }
+    }
+    return false;
+  };
+
+  const nearestRoadInfo = (x, z) => {
+    let bestD = Infinity;
+    let bestAng = 0;
+    let bestW = 6;
+    for (const r of roads || []) {
+      const pts = r.points;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p1 = pts[i], p2 = pts[i + 1];
+        const dx = p2[0] - p1[0], dz = p2[1] - p1[1];
+        const l2 = dx * dx + dz * dz;
+        if (l2 < 1) continue;
+        let t = ((x - p1[0]) * dx + (z - p1[1]) * dz) / l2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(x - (p1[0] + dx * t), z - (p1[1] + dz * t));
+        if (d < bestD) {
+          bestD = d;
+          bestAng = Math.atan2(dz, dx);
+          bestW = r.width || 6;
+        }
+      }
+    }
+    return { dist: bestD, ang: bestAng, width: bestW };
+  };
+
+  const grassPolys = (grasses || []).map((g) => g.polygon);
+  const pitchPolys = (pitches || []).map((p) => p.polygon).filter(Boolean);
+
+  const MAX_ADDED = 260;
+  let added = 0;
+  const step = 21;
+
+  for (let gx = -360; gx <= 400 && added < MAX_ADDED; gx += step) {
+    for (let gz = -340; gz <= 340 && added < MAX_ADDED; gz += step) {
+      const cx = gx + (rand() - 0.5) * 9;
+      const cz = gz + (rand() - 0.5) * 9;
+
+      // Stay outside campus (with generous margin), forest, parks, and pitches
+      if (nearCampus(cx, cz, 11)) continue;
+      if (insideAnyPoly(cx, cz, woods)) continue;
+      if (insideAnyPoly(cx, cz, grassPolys)) continue;
+      if (insideAnyPoly(cx, cz, pitchPolys)) continue;
+
+      const rd = nearestRoadInfo(cx, cz);
+      // Must be clear of road pavement, and not way out in empty wilderness
+      if (rd.dist < rd.width * 0.5 + 7.5 || rd.dist > 140) continue;
+
+      // Pick building archetype: villa, red-brick house, corner commercial, or outer apartment
+      const roll = rand();
+      const distFromCenter = Math.hypot(cx, cz);
+      let w, d, height, facadeType, roofColor, wallColor;
+      if (distFromCenter > 220 && roll < 0.14) {
+        w = 22 + rand() * 8;
+        d = 10.5 + rand() * 2.5;
+        height = 24 + Math.floor(rand() * 3) * 3.5;
+        facadeType = 'apartment';
+        wallColor = '#e2dcd2';
+        roofColor = '#c2c8ce';
+      } else if (rd.dist < 22 && roll < 0.35) {
+        w = 12 + rand() * 5;
+        d = 10 + rand() * 4;
+        height = 12 + rand() * 6;
+        facadeType = roll < 0.18 ? 'stone_modern' : 'curtainwall';
+        wallColor = WALL_PALETTE[added % WALL_PALETTE.length];
+        roofColor = ROOF_PALETTE[added % ROOF_PALETTE.length];
+      } else {
+        w = 10 + rand() * 5.5;
+        d = 8.5 + rand() * 4.5;
+        height = 9.5 + rand() * 5.5;
+        facadeType = roll < 0.5 ? 'villa' : 'brick';
+        wallColor = WALL_PALETTE[added % WALL_PALETTE.length];
+        roofColor = ROOF_PALETTE[added % ROOF_PALETTE.length];
+      }
+
+      const halfSpan = Math.hypot(w * 0.5, d * 0.5) + 2.8;
+      // Fast AABB clearance check against existing + newly added buildings
+      let clash = false;
+      for (let i = 0; i < occupied.length; i++) {
+        const o = occupied[i];
+        if (cx + halfSpan > o.minX && cx - halfSpan < o.maxX && cz + halfSpan > o.minZ && cz - halfSpan < o.maxZ) {
+          clash = true;
+          break;
+        }
+      }
+      if (clash) continue;
+
+      // Build rotated rectangular footprint aligned with the nearest street
+      const cs = Math.cos(rd.ang);
+      const sn = Math.sin(rd.ang);
+      const hw = w * 0.5;
+      const hd = d * 0.5;
+      const corners = [
+        [-hw, -hd],
+        [hw, -hd],
+        [hw, hd],
+        [-hw, hd],
+      ].map(([lx, lz]) => [cx + lx * cs - lz * sn, cz + lx * sn + lz * cs]);
+
+      // Verify none of the 4 corners touch campus or woods
+      if (corners.some(([px, pz]) => nearCampus(px, pz, 4) || insideAnyPoly(px, pz, woods))) continue;
+
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const [px, pz] of corners) {
+        if (px < minX) minX = px; if (px > maxX) maxX = px;
+        if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
+      }
+      occupied.push({ minX, maxX, minZ, maxZ });
+
+      result.push({
+        id: `fill_res_${added}`,
+        name: null,
+        isCampus: false,
+        facadeType,
+        roofStyle: null,
+        height,
+        roofColor,
+        wallColor,
+        plinthColor: '#7b7f85',
+        polygon: corners,
+      });
+      added++;
+    }
+  }
+
+  return result;
 }
 
 function measureFootprint(pts) {
