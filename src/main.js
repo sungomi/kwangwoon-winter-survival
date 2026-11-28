@@ -61,6 +61,7 @@ const collision = createCollisionWorld({
   fences: world.fences,
   walls: world.walls,
   surfaces: world.surfaces,
+  ladders: world.ladders,
 });
 
 // Battleground = the real campus outline (+ a margin into the surrounding streets / forest)
@@ -489,9 +490,11 @@ function animate(now) {
     $('crosshair').classList.toggle('ads', ads);
 
     let promptText = null;
+    const nearLadder = groundPlay && playerPos && collision.ladderAt?.(playerPos.x, playerPos.y - 1.75, playerPos.z);
     if (phase === 'plane') promptText = '<kbd>F</kbd> 뛰어내리기';
     else if (phase === 'freefall') promptText = '<kbd>F</kbd> 낙하산 펼치기 · <kbd>W</kbd> 급강하';
     else if (groundPlay && s?.pickup) promptText = `<kbd>F</kbd> ${s.pickup} 줍기`;
+    else if (nearLadder) promptText = '<kbd>W</kbd> / <kbd>Space</kbd> 옥상 사다리 오르기 · <kbd>S</kbd> 내려가기';
     $('prompt').innerHTML = promptText || '';
     $('prompt').classList.toggle('hidden', !promptText);
 

@@ -501,57 +501,62 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
       batch.add(pedGeo, M.booth, V(ax + nx * 0.45, gy + atriumH + 1.95, az + nz * 0.45), -ang);
     }
 
-    // ---- 화도관 석축 옹벽 + 전면 테라스 + 정면 대계단 (Hwado Hall sits atop a grand stone retaining wall!) ----
+    // ---- 화도관 절벽 석축 옹벽 + 전면 테라스 + 정면 대계단 (Hwado Hall towers on a sheer cliff retaining wall!) ----
     {
+      const cliffRockMat = new THREE.MeshLambertMaterial({ color: '#5b5e63' });
       const wallTopY = hwado.baseY + 0.06;
       const wallZ = -52.5;
-      const xStart = 12;
-      const xEnd = 78;
+      const xStart = 10;
+      const xEnd = 82;
       const stairX0 = 39;
       const stairX1 = 49;
-      // Solid dressed-granite retaining wall split cleanly at the central grand staircase
+      // Sheer stepped cliff & dressed-granite retaining wall split cleanly at the central grand staircase
       for (const [xa, xb] of [[xStart, stairX0], [stairX1, xEnd]]) {
         const span = xb - xa;
         const midX = (xa + xb) * 0.5;
-        const groundLow = Math.min(getNaturalHeight(xa, wallZ), getNaturalHeight(xb, wallZ)) - 2.0;
-        const wH = Math.max(2.5, wallTopY - groundLow);
-        batch.add(new THREE.BoxGeometry(span, wH, 1.4), M.granite, V(midX, wallTopY - wH * 0.5, wallZ));
-        batch.add(new THREE.BoxGeometry(span + 0.2, 0.24, 1.65), M.graniteDark, V(midX, wallTopY + 0.12, wallZ));
-        batch.add(new THREE.BoxGeometry(span, 0.08, 0.08), M.rail, V(midX, wallTopY + 1.08, wallZ + 0.55));
-        batch.add(new THREE.BoxGeometry(span, 0.05, 0.06), M.rail, V(midX, wallTopY + 0.65, wallZ + 0.55));
-        // Architectural stone buttresses along the retaining wall face
-        const buttresses = Math.max(2, Math.floor(span / 6.5));
+        const groundLow = Math.min(getNaturalHeight(xa, wallZ + 4), getNaturalHeight(xb, wallZ + 4)) - 3.5;
+        const wH = Math.max(4.5, wallTopY - groundLow);
+        // Main sheer granite cliff retaining wall
+        batch.add(new THREE.BoxGeometry(span, wH, 1.8), M.granite, V(midX, wallTopY - wH * 0.5, wallZ));
+        // Battered dark stone cliff base footing (wider at bottom like a real sheer cliff embankment!)
+        batch.add(new THREE.BoxGeometry(span + 0.4, wH * 0.52, 2.8), cliffRockMat, V(midX, groundLow + wH * 0.26, wallZ + 0.6));
+        batch.add(new THREE.BoxGeometry(span + 0.2, 0.28, 2.0), M.graniteDark, V(midX, wallTopY + 0.14, wallZ));
+        batch.add(new THREE.BoxGeometry(span, 0.08, 0.08), M.rail, V(midX, wallTopY + 1.08, wallZ + 0.72));
+        batch.add(new THREE.BoxGeometry(span, 0.05, 0.06), M.rail, V(midX, wallTopY + 0.65, wallZ + 0.72));
+        // Heavy stone buttresses + jagged cliff boulders along the lower cliff face
+        const buttresses = Math.max(2, Math.floor(span / 5.5));
         for (let k = 0; k <= buttresses; k++) {
           const bx = xa + (span * k) / buttresses;
-          batch.add(new THREE.BoxGeometry(0.65, wH, 0.55), M.graniteDark, V(bx, wallTopY - wH * 0.5, wallZ + 0.85));
-          batch.add(new THREE.BoxGeometry(0.08, 0.96, 0.08), M.rail, V(bx, wallTopY + 0.6, wallZ + 0.55));
+          batch.add(new THREE.BoxGeometry(0.85, wH, 0.9), M.graniteDark, V(bx, wallTopY - wH * 0.5, wallZ + 1.1));
+          batch.add(new THREE.BoxGeometry(1.5, wH * 0.35, 1.4), cliffRockMat, V(bx, groundLow + wH * 0.22, wallZ + 1.8));
+          batch.add(new THREE.BoxGeometry(0.08, 0.96, 0.08), M.rail, V(bx, wallTopY + 0.6, wallZ + 0.72));
         }
-        extraWalls.push({ type: 'invisible', a: [xa, wallZ + 0.55], b: [xb, wallZ + 0.55], baseY: groundLow, maxY: wallTopY + 1.25 });
+        extraWalls.push({ type: 'invisible', a: [xa, wallZ + 0.75], b: [xb, wallZ + 0.75], baseY: groundLow, maxY: wallTopY + 1.3 });
       }
-      // Paved granite terrace deck between the retaining wall and 화도관 facade
-      batch.add(new THREE.BoxGeometry(xEnd - xStart, 0.22, 8.5), M.paving, V((xStart + xEnd) * 0.5, wallTopY - 0.11, wallZ - 4.2));
+      // Paved granite terrace deck between the cliff wall and 화도관 facade
+      batch.add(new THREE.BoxGeometry(xEnd - xStart, 0.28, 9.5), M.paving, V((xStart + xEnd) * 0.5, wallTopY - 0.14, wallZ - 4.7));
       extraSurfaces.push({
         type: 'box',
         minX: xStart,
         maxX: xEnd,
-        minZ: wallZ - 8.5,
-        maxZ: wallZ + 0.4,
+        minZ: wallZ - 9.5,
+        maxZ: wallZ + 0.5,
         topY: wallTopY,
       });
-      // Grand central staircase climbing through the 화도관 retaining wall from the lawn up to the terrace
+      // Grand central cliff staircase climbing steeply through the retaining wall from lawn up to 화도관 terrace
       const stMidX = (stairX0 + stairX1) * 0.5;
       const stW = stairX1 - stairX0;
-      const stZBot = wallZ + 7.5;
+      const stZBot = wallZ + 12.0;
       const stZTop = wallZ - 0.4;
       const stHBot = getTerrainHeight(stMidX, stZBot);
-      const stSteps = 14;
+      const stSteps = 26;
       const stRun = (stZBot - stZTop) / stSteps;
       for (let k = 0; k < stSteps; k++) {
         const t = (k + 0.5) / stSteps;
         const sy = stHBot + (wallTopY - stHBot) * ((k + 1) / stSteps);
         const sz = stZBot - (stZBot - stZTop) * t;
-        const sh = Math.max(0.5, sy - (stHBot - 2.5));
-        batch.add(new THREE.BoxGeometry(stW, sh, stRun + 0.08), M.granite, V(stMidX, (stHBot - 2.5) + sh * 0.5, sz));
+        const sh = Math.max(0.5, sy - (stHBot - 3.5));
+        batch.add(new THREE.BoxGeometry(stW, sh, stRun + 0.08), M.granite, V(stMidX, (stHBot - 3.5) + sh * 0.5, sz));
         batch.add(new THREE.BoxGeometry(stW - 0.16, 0.03, stRun * 0.9), M.snow, V(stMidX, sy + 0.015, sz));
       }
       extraSurfaces.push({
@@ -567,11 +572,12 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     }
   }
 
-  /* ------------------------------ 80주년기념관(도서관) 석축 기단 옹벽 + 테라스 ------------------------------ */
+  /* ------------------------------ 80주년기념관(도서관) 절벽 석축 옹벽 + 테라스 ------------------------------ */
   if (library) {
+    const libCliffMat = new THREE.MeshLambertMaterial({ color: '#5c6066' });
     const podiumY = library.baseY + 0.05;
     const poly = library.polygon;
-    // Wrap architectural dressed-granite retaining wall around the elevated library podium
+    // Wrap sheer granite cliff retaining wall around the elevated library podium (dramatic drop to 광운로 & plaza)
     for (let i = 0; i < poly.length; i++) {
       const p1 = poly[i];
       const p2 = poly[(i + 1) % poly.length];
@@ -587,21 +593,25 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
         nx = -nx;
         nz = -nz;
       }
-      const outX = mx + nx * 3.4;
-      const outZ = mz + nz * 3.4;
+      const outX = mx + nx * 4.0;
+      const outZ = mz + nz * 4.0;
       const natOut = getNaturalHeight(outX, outZ);
-      if (podiumY - natOut < 0.8) continue; // only build retaining wall where podium rises above slope
+      if (podiumY - natOut < 0.8) continue;
       const ang = Math.atan2(dz, dx);
-      const wH = Math.max(1.8, podiumY - (natOut - 2.0));
-      // Raised granite terrace apron + retaining wall face + buttresses
-      batch.add(new THREE.BoxGeometry(len + 1.0, wH, 3.6), M.granite, V(mx + nx * 1.8, podiumY - wH * 0.5, mz + nz * 1.8), -ang);
-      batch.add(new THREE.BoxGeometry(len + 1.2, 0.2, 3.8), M.paving, V(mx + nx * 1.8, podiumY + 0.05, mz + nz * 1.8), -ang);
-      const pilCount = Math.max(2, Math.floor(len / 8));
+      const lowY = natOut - 3.5;
+      const wH = Math.max(3.5, podiumY - lowY);
+      // Sheer granite cliff retaining wall + battered rock cliff footing + top terrace deck + safety rail
+      batch.add(new THREE.BoxGeometry(len + 1.2, wH, 4.0), M.granite, V(mx + nx * 2.0, podiumY - wH * 0.5, mz + nz * 2.0), -ang);
+      batch.add(new THREE.BoxGeometry(len + 1.6, wH * 0.45, 5.2), libCliffMat, V(mx + nx * 2.4, lowY + wH * 0.225, mz + nz * 2.4), -ang);
+      batch.add(new THREE.BoxGeometry(len + 1.4, 0.24, 4.2), M.paving, V(mx + nx * 2.0, podiumY + 0.06, mz + nz * 2.0), -ang);
+      batch.add(new THREE.BoxGeometry(len + 1.0, 0.08, 0.08), M.rail, V(mx + nx * 3.85, podiumY + 1.05, mz + nz * 3.85), -ang);
+      const pilCount = Math.max(2, Math.floor(len / 6.5));
       for (let k = 0; k <= pilCount; k++) {
         const t = k / pilCount;
-        const bx = p1[0] + dx * t + nx * 3.65;
-        const bz = p1[1] + dz * t + nz * 3.65;
-        batch.add(new THREE.BoxGeometry(0.55, wH, 0.45), M.graniteDark, V(bx, podiumY - wH * 0.5, bz), -ang);
+        const bx = p1[0] + dx * t + nx * 4.05;
+        const bz = p1[1] + dz * t + nz * 4.05;
+        batch.add(new THREE.BoxGeometry(0.75, wH, 0.75), M.graniteDark, V(bx, podiumY - wH * 0.5, bz), -ang);
+        batch.add(new THREE.BoxGeometry(0.08, 0.96, 0.08), M.rail, V(bx - nx * 0.2, podiumY + 0.58, bz - nz * 0.2), -ang);
       }
     }
   }

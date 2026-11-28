@@ -138,6 +138,7 @@ export function buildEnterableBuilding({
   walls,
   covers,
   surfaces,
+  ladders,
   interiorLootSpots,
   rooftopLootSpots,
 }) {
@@ -494,15 +495,14 @@ export function buildEnterableBuilding({
     }
   }
 
-  // 6) Walkable exterior switchback staircase to the rooftop (for buildings up to 26.5m tall)
-  if (b.height <= 26.5) {
-    const stairEdge = edges
-      .filter((e) => e.len >= 9.5 && !doorEdgeSet.has(e.idx))
-      .concat(edges.filter((e) => e.len >= 9.5))
+  // 6) Sleek vertical steel roof-access ladder (replaces bulky exterior staircases!)
+  if (b.height <= 36.5) {
+    const ladderEdge = edges
+      .filter((e) => e.len >= 6.5 && !doorEdgeSet.has(e.idx))
+      .concat(edges.filter((e) => e.len >= 6.5))
       .find((e) => {
-        // Make sure the 4.5m exterior stair zone doesn't overlap another building
-        const tx = e.mx + e.nx * 2.5;
-        const tz = e.mz + e.nz * 2.5;
+        const tx = e.mx + e.nx * 1.4;
+        const tz = e.mz + e.nz * 1.4;
         for (const other of allBuildings) {
           if (other === b || !other.polygon) continue;
           if (pointInPoly(tx, tz, other.polygon)) return false;
@@ -510,8 +510,8 @@ export function buildEnterableBuilding({
         return true;
       });
 
-    if (stairEdge) {
-      buildExteriorRoofStaircase(stairEdge, padY, roofY, batch, surfaces, walls);
+    if (ladderEdge) {
+      buildRooftopLadder(ladderEdge, padY, roofY, batch, ladders);
     }
   }
 
@@ -519,149 +519,68 @@ export function buildEnterableBuilding({
 }
 
 /**
- * Builds a clean multi-flight steel switchback staircase along an exterior building wall,
- * climbing from ground level right onto the rooftop with walkable ramp & landing surfaces.
+ * Builds a sleek vertical steel roof-access ladder flush against an exterior wall,
+ * with safety cage hoops above 4m and a climbable ladder trigger volume.
  */
-function buildExteriorRoofStaircase(e, padY, roofY, batch, surfaces, walls) {
-  const STAIR_W = 2.2;
-  const LANDING_L = 2.4;
-  const RUN_LEN = Math.min(6.4, Math.max(4.4, e.len - LANDING_L * 2 - 1.0));
-  const totalRise = roofY - padY;
-  const flightCount = Math.max(2, Math.ceil(totalRise / 3.4));
-  const risePerFlight = totalRise / flightCount;
+function buildRooftopLadder(e, padY, roofY, batch, ladders) {
+  const LADDER_W = 0.72;
+  const WALL_OFF = 0.44;
+  const lx = e.mx + e.nx * WALL_OFF;
+  const lz = e.mz + e.nz * WALL_OFF;
+  const baseGround = Math.min(padY, getTerrainHeight(lx + e.nx * 0.5, lz + e.nz * 0.5));
+  const minY = baseGround;
+  const topRailY = roofY + 1.15; // extends above roof parapet for clean climb-over
+  const totalH = topRailY - minY;
 
-  // Offset outward from the building wall
-  const offInner = 1.35; // inner flight center offset from wall
-  const offOuter = offInner + STAIR_W + 0.15; // outer return flight center offset
-  const baseGroundY = Math.min(padY, getTerrainHeight(e.mx + e.nx * offInner, e.mz + e.nz * offInner));
+  // Two vertical steel side rails
+  for (const s of [-1, 1]) {
+    const rx = lx + e.ux * s * (LADDER_W * 0.5);
+    const rz = lz + e.uz * s * (LADDER_W * 0.5);
+    batch.add(new THREE.BoxGeometry(0.06, totalH, 0.06), IM.stairRail, V(rx, minY + totalH * 0.5, rz), -e.ang);
+  }
 
-  // Corner support posts running full height from below ground to top landing
-  const postBottom = baseGroundY - 2.0;
-  const postTop = roofY + 1.1;
-  const postH = postTop - postBottom;
-  for (const sAlong of [-RUN_LEN * 0.5 - LANDING_L * 0.5, RUN_LEN * 0.5 + LANDING_L * 0.5]) {
-    for (const off of [offInner - STAIR_W * 0.5, offOuter + STAIR_W * 0.5]) {
-      const px = e.mx + e.ux * sAlong + e.nx * off;
-      const pz = e.mz + e.uz * sAlong + e.nz * off;
-      batch.add(new THREE.BoxGeometry(0.18, postH, 0.18), IM.stairSteel, V(px, postBottom + postH * 0.5, pz));
+  // Horizontal steel rungs every 0.34m
+  const rungCount = Math.max(6, Math.floor((roofY + 0.35 - minY) / 0.34));
+  for (let i = 1; i <= rungCount; i++) {
+    const ry = minY + i * 0.34;
+    batch.add(new THREE.BoxGeometry(LADDER_W, 0.045, 0.045), IM.metalLight, V(lx, ry, lz), -e.ang);
+  }
+
+  // Wall-mount standoff brackets every 2.4m
+  for (let by = minY + 1.4; by < roofY - 0.5; by += 2.4) {
+    for (const s of [-1, 1]) {
+      const bx = e.mx + e.ux * s * (LADDER_W * 0.5) + e.nx * (WALL_OFF * 0.5);
+      const bz = e.mz + e.uz * s * (LADDER_W * 0.5) + e.nz * (WALL_OFF * 0.5);
+      batch.add(new THREE.BoxGeometry(0.05, 0.06, WALL_OFF), IM.stairSteel, V(bx, by, bz), -e.ang);
     }
   }
 
-  // Ground entry pad connecting terrain to start of flight 0
-  const startSign = -1;
-  const entryX = e.mx + e.ux * (startSign * (RUN_LEN * 0.5 + LANDING_L * 0.5)) + e.nx * offInner;
-  const entryZ = e.mz + e.uz * (startSign * (RUN_LEN * 0.5 + LANDING_L * 0.5)) + e.nz * offInner;
-  const entryGround = getTerrainHeight(entryX, entryZ);
-  const startY = Math.max(padY, entryGround);
-  if (Math.abs(startY - entryGround) > 0.05) {
-    batch.add(
-      new THREE.BoxGeometry(LANDING_L, Math.abs(startY - entryGround) + 1.2, STAIR_W),
-      IM.threshold,
-      V(entryX, startY - (Math.abs(startY - entryGround) + 1.2) * 0.5, entryZ),
-      -e.ang
-    );
+  // Safety cage hoops above 4.2m on tall ladders
+  if (totalH > 8) {
+    for (let cy = minY + 4.2; cy < roofY - 0.8; cy += 2.2) {
+      const cx = lx + e.nx * 0.42;
+      const cz = lz + e.nz * 0.42;
+      batch.add(new THREE.BoxGeometry(LADDER_W + 0.24, 0.05, 0.05), IM.stairSteel, V(cx + e.nx * 0.28, cy, cz + e.nz * 0.28), -e.ang);
+      for (const s of [-1, 1]) {
+        batch.add(
+          new THREE.BoxGeometry(0.05, 0.05, 0.65),
+          IM.stairSteel,
+          V(lx + e.ux * s * (LADDER_W * 0.5 + 0.1) + e.nx * 0.35, cy, lz + e.uz * s * (LADDER_W * 0.5 + 0.1) + e.nz * 0.35),
+          -e.ang
+        );
+      }
+    }
   }
-  surfaces.push({
-    type: 'obox',
-    cx: entryX,
-    cz: entryZ,
-    ux: e.ux,
-    uz: e.uz,
-    halfL: LANDING_L * 0.55,
-    halfW: STAIR_W * 0.6,
-    topY: startY,
-  });
 
-  // Build alternating flights + intermediate landings
-  for (let fi = 0; fi < flightCount; fi++) {
-    const dir = fi % 2 === 0 ? 1 : -1;
-    const h0 = startY + (roofY - startY) * (fi / flightCount);
-    const h1 = startY + (roofY - startY) * ((fi + 1) / flightCount);
-    const off = fi % 2 === 0 ? offInner : offOuter;
-
-    const ax = e.mx + e.ux * (-dir * RUN_LEN * 0.5) + e.nx * off;
-    const az = e.mz + e.uz * (-dir * RUN_LEN * 0.5) + e.nz * off;
-    const bx = e.mx + e.ux * (dir * RUN_LEN * 0.5) + e.nx * off;
-    const bz = e.mz + e.uz * (dir * RUN_LEN * 0.5) + e.nz * off;
-
-    // Individual crisp steps (riser ~0.22m)
-    const steps = Math.max(8, Math.round((h1 - h0) / 0.22));
-    const stepRun = RUN_LEN / steps;
-    for (let s = 0; s < steps; s++) {
-      const t = (s + 0.5) / steps;
-      const sx = ax + (bx - ax) * t;
-      const sz = az + (bz - az) * t;
-      const sy = h0 + (h1 - h0) * ((s + 1) / steps);
-      batch.add(new THREE.BoxGeometry(stepRun + 0.06, 0.14, STAIR_W - 0.08), IM.stairTread, V(sx, sy - 0.07, sz), -e.ang);
-    }
-
-    // Sloped steel stringers + outer handrail
-    const slopeLen = Math.hypot(RUN_LEN, h1 - h0);
-    const slopePitch = Math.atan2(h1 - h0, RUN_LEN);
-    const flightAng = Math.atan2(bz - az, bx - ax);
-    const railRot = new THREE.Euler(0, -flightAng, slopePitch, 'YXZ');
-    const midX = (ax + bx) * 0.5;
-    const midZ = (az + bz) * 0.5;
-    const midH = (h0 + h1) * 0.5;
-
-    for (const side of [-1, 1]) {
-      const sox = e.nx * side * (STAIR_W * 0.5);
-      const soz = e.nz * side * (STAIR_W * 0.5);
-      batch.add(new THREE.BoxGeometry(slopeLen, 0.24, 0.08), IM.stairSteel, V(midX + sox, midH - 0.14, midZ + soz), 0, null, railRot);
-      batch.add(new THREE.BoxGeometry(slopeLen, 0.06, 0.06), IM.stairRail, V(midX + sox, midH + 0.95, midZ + soz), 0, null, railRot);
-    }
-
-    // Walkable ramp surface for this flight
-    surfaces.push({
-      type: 'ramp',
-      ax,
-      az,
-      bx,
-      bz,
-      width: STAIR_W,
-      hA: h0,
-      hB: h1,
+  if (ladders) {
+    ladders.push({
+      x: lx + e.nx * 0.45,
+      z: lz + e.nz * 0.45,
+      nx: e.nx,
+      nz: e.nz,
+      minY,
+      maxY: roofY,
+      radius: 1.2,
     });
-
-    // Landing platform at the top of this flight (spans BOTH inner & outer lanes so switchback turn is wide & easy!)
-    const landCenterAlong = dir * (RUN_LEN * 0.5 + LANDING_L * 0.5);
-    const landOffMid = (offInner + offOuter) * 0.5;
-    const landW = STAIR_W * 2 + 0.25;
-    const lx = e.mx + e.ux * landCenterAlong + e.nx * landOffMid;
-    const lz = e.mz + e.uz * landCenterAlong + e.nz * landOffMid;
-    batch.add(new THREE.BoxGeometry(LANDING_L, 0.18, landW), IM.stairTread, V(lx, h1 - 0.09, lz), -e.ang);
-
-    // Outer guard railing on the landing
-    const outerRailX = lx + e.ux * (dir * LANDING_L * 0.5);
-    const outerRailZ = lz + e.uz * (dir * LANDING_L * 0.5);
-    batch.add(new THREE.BoxGeometry(0.08, 0.08, landW), IM.stairRail, V(outerRailX, h1 + 0.95, outerRailZ), -e.ang);
-
-    surfaces.push({
-      type: 'obox',
-      cx: lx,
-      cz: lz,
-      ux: e.ux,
-      uz: e.uz,
-      halfL: LANDING_L * 0.55,
-      halfW: landW * 0.55,
-      topY: h1,
-    });
-
-    // Final top flight: add a bridge deck directly over the roof edge onto the rooftop!
-    if (fi === flightCount - 1) {
-      const bridgeX = e.mx + e.ux * landCenterAlong - e.nx * 0.35;
-      const bridgeZ = e.mz + e.uz * landCenterAlong - e.nz * 0.35;
-      batch.add(new THREE.BoxGeometry(LANDING_L, 0.22, 2.8), IM.stairTread, V(bridgeX, roofY + 0.04, bridgeZ), -e.ang);
-      surfaces.push({
-        type: 'obox',
-        cx: bridgeX,
-        cz: bridgeZ,
-        ux: e.ux,
-        uz: e.uz,
-        halfL: LANDING_L * 0.6,
-        halfW: 1.8,
-        topY: roofY + 0.06,
-      });
-    }
   }
 }

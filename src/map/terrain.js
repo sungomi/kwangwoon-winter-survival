@@ -33,7 +33,10 @@ export function getNaturalHeight(x, z) {
   for (let k = -1; k <= 2; k++) {
     rows.push(catmull(cell(r + k, c - 1), cell(r + k, c), cell(r + k, c + 1), cell(r + k, c + 2), tx));
   }
-  return catmull(rows[0], rows[1], rows[2], rows[3], tz);
+  const raw = catmull(rows[0], rows[1], rows[2], rows[3], tz);
+  // Amplify smoothed SRTM relief (x1.65) + real Kwangwoon SW->NE campus hill slope (정문 low -> 화도관/비마관/영축산 high)
+  const campusSlope = Math.max(-5.5, Math.min(9.5, (x * 0.022 - z * 0.032)));
+  return raw * 1.65 + campusSlope;
 }
 
 /* ---------------------------- built landscape ---------------------------- */
@@ -166,13 +169,13 @@ export function registerBuildingPads(buildings) {
     if (ch > maxH) maxH = ch;
 
     // Level pad biased toward the upper-middle of the slope so the uphill side is never buried
-    // and the downhill side gets a clean granite retaining plinth.
-    // Real Kwangwoon landmarks sitting atop architectural stone retaining walls (석축/옹벽):
+    // and the downhill side gets a dramatic granite cliff/retaining wall.
+    // Real Kwangwoon landmarks sitting atop sheer cliffs & towering retaining walls (절벽/석축 옹벽):
     const diff = maxH - minH;
-    let padY = diff < 0.8 ? (sumH + ch) / (poly.length + 1) : minH + diff * 0.68;
-    if (b.name === '화도관') padY += 1.8;
-    else if (b.name === '80주년 기념관') padY += 1.7;
-    else if (b.name === '비마관') padY += 0.6;
+    let padY = diff < 0.8 ? (sumH + ch) / (poly.length + 1) : minH + diff * 0.72;
+    if (b.name === '화도관') padY += 5.4;
+    else if (b.name === '80주년 기념관') padY += 4.6;
+    else if (b.name === '비마관') padY += 1.6;
 
     b.padY = padY;
     b.minNaturalY = minH;

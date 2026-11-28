@@ -732,6 +732,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
   const buildings = [];
   const walls = [];
   const surfaces = [];
+  const ladders = [];
   const interiorLootSpots = [];
   const rooftopLootSpots = [];
 
@@ -827,6 +828,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
         walls,
         covers,
         surfaces,
+        ladders,
         interiorLootSpots,
         rooftopLootSpots,
       });
@@ -1073,6 +1075,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     fences: fences.concat(landscape.extraWalls),
     walls,
     surfaces,
+    ladders,
     interiorLootSpots,
     rooftopLootSpots,
     updateLabels,

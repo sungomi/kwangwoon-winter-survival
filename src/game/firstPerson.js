@@ -296,6 +296,34 @@ export function createFirstPersonController(camera, domElement, collision, scene
     const feetBefore = pos.y - currentEyeHeight;
     const curSurface = collision.getSurfaceHeight(pos.x, feetBefore, pos.z, getTerrainHeight(pos.x, pos.z));
 
+    // ---- Rooftop ladder climbing ----
+    const ladder = !frozen ? collision.ladderAt?.(pos.x, feetBefore, pos.z) : null;
+    if (ladder && (keys.has('KeyW') || keys.has('Space') || (keys.has('KeyS') && feetBefore > ladder.minY + 0.15))) {
+      const climbUp = keys.has('KeyW') || keys.has('Space');
+      const climbSpeed = climbUp ? 6.8 : -6.0;
+      pos.y += climbSpeed * dt;
+      velY = 0;
+      grounded = true;
+      moveSpeedNow = Math.abs(climbSpeed) * 0.7;
+      // Gently align to ladder center while climbing
+      pos.x += (ladder.x - pos.x) * Math.min(1, dt * 8);
+      pos.z += (ladder.z - pos.z) * Math.min(1, dt * 8);
+      const newFeet = pos.y - currentEyeHeight;
+      if (climbUp && newFeet >= ladder.maxY - 0.12) {
+        // Step cleanly over the parapet onto the rooftop!
+        pos.x = ladder.x - ladder.nx * 1.45;
+        pos.z = ladder.z - ladder.nz * 1.45;
+        pos.y = ladder.maxY + currentEyeHeight;
+      } else if (!climbUp && newFeet <= ladder.minY) {
+        pos.y = ladder.minY + currentEyeHeight;
+      }
+      recoilOffset = Math.max(0, recoilOffset - dt * 0.45);
+      viewModels.setRecoil(recoilOffset, enabled, moveSpeedNow, dt);
+      clampToBounds();
+      applyCameraOrientation();
+      return;
+    }
+
     moveSpeedNow = 0;
     if (move.lengthSq() > 0) {
       const boostMul = speedBoostTimer > 0 ? 1.25 : 1.0;

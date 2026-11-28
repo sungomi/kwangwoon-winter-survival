@@ -78,6 +78,7 @@ export function createCollisionWorld({
   fences = [],
   walls = [],
   surfaces = [],
+  ladders = [],
 }) {
   // Pre-compute bounds for fences
   const fenceList = fences.map((f) => ({
@@ -595,6 +596,16 @@ export function createCollisionWorld({
     return [x, z];
   }
 
+  /** Returns a climbable rooftop ladder if the player is standing right against it. */
+  function ladderAt(x, feetY, z) {
+    for (let i = 0; i < ladders.length; i++) {
+      const l = ladders[i];
+      if (feetY < l.minY - 0.8 || feetY > l.maxY + 0.6) continue;
+      if (Math.hypot(x - l.x, z - l.z) <= l.radius) return l;
+    }
+    return null;
+  }
+
   return {
     isBlocked,
     isBlockedAt,
@@ -602,6 +613,7 @@ export function createCollisionWorld({
     buildingAt3D,
     getRoofHeight,
     getSurfaceHeight,
+    ladderAt,
     moveCircle,
     moveCircle3D,
     resolvePosition,
