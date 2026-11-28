@@ -55,7 +55,13 @@ scene.add(dirLight.target);
 /* ------------------------------ World ------------------------------ */
 const mapData = loadKwangwoonMapData(osmJson);
 const world = buildCampusWorld(scene, mapData, labelsLayer);
-const collision = createCollisionWorld({ buildings: world.buildings, covers: world.covers, fences: world.fences });
+const collision = createCollisionWorld({
+  buildings: world.buildings,
+  covers: world.covers,
+  fences: world.fences,
+  walls: world.walls,
+  surfaces: world.surfaces,
+});
 
 // Battleground = the real campus outline (+ a margin into the surrounding streets / forest)
 const playArea = (() => {

@@ -247,7 +247,7 @@ export function createFirstPersonController(camera, domElement, collision, scene
       const nextZ = pos.z + airVel.z * dt;
       const nextY = pos.y + velY * dt;
       const feetY = nextY - STAND_EYE_HEIGHT;
-      // Prevent gliding sideways into building walls while airborne
+      // Prevent gliding sideways into building walls while airborne (still allows landing on roofs!)
       if (!collision.buildingAt3D(nextX, feetY, nextZ)) {
         pos.x = nextX;
         pos.z = nextZ;
@@ -259,28 +259,33 @@ export function createFirstPersonController(camera, domElement, collision, scene
       }
       pos.y = nextY;
       clampToBounds();
-      // Land on roofs or ground safely (never inside a building)
-      const building = collision.buildingAt(pos.x, pos.z, 0.4);
-      const roofY = building ? building.baseY + building.height : -Infinity;
-      const floor = Math.max(groundY, roofY) + STAND_EYE_HEIGHT;
+      // Land cleanly on building roofs, stairs, or ground (NEVER teleport off a roof!)
+      const landedGroundY = getTerrainHeight(pos.x, pos.z);
+      const roofY = collision.getRoofHeight(pos.x, pos.z, 0.35);
+      const surfY = collision.getSurfaceHeight(pos.x, pos.y - STAND_EYE_HEIGHT, pos.z, landedGroundY);
+      const landY = Math.max(landedGroundY, roofY, surfY);
+      const floor = landY + STAND_EYE_HEIGHT;
       if (pos.y <= floor) {
-        if (building) placeOnGround(pos.x, pos.z);
-        else {
-          const [rx, rz] = collision.resolvePosition(pos.x, pos.z);
+        if (roofY >= landedGroundY && roofY >= surfY - 0.1) {
+          // Landed directly on top of a building roof!
+          pos.y = roofY + STAND_EYE_HEIGHT;
+        } else {
+          const [rx, rz] = collision.resolvePosition3D(pos.x, landY, pos.z);
           pos.x = rx;
           pos.z = rz;
-          pos.y = getTerrainHeight(rx, rz) + STAND_EYE_HEIGHT;
-          velY = 0;
-          grounded = true;
-          setPhase('ground');
+          const finalSurf = collision.getSurfaceHeight(rx, landY, rz, getTerrainHeight(rx, rz));
+          pos.y = finalSurf + STAND_EYE_HEIGHT;
         }
+        velY = 0;
+        grounded = true;
+        setPhase('ground');
       }
       viewModels.setRecoil(0, false);
       applyCameraOrientation();
       return;
     }
 
-    // ---- ground ----
+    // ---- ground (also covers rooftops, stairs, and enterable building interiors) ----
     const isCrouching = !prone && (keys.has('KeyC') || keys.has('ControlLeft'));
     const targetEye = prone ? PRONE_EYE_HEIGHT : isCrouching ? CROUCH_EYE_HEIGHT : STAND_EYE_HEIGHT;
     currentEyeHeight += (targetEye - currentEyeHeight) * Math.min(1, dt * 12);
@@ -288,39 +293,57 @@ export function createFirstPersonController(camera, domElement, collision, scene
     const move = frozen ? new THREE.Vector3() : steerVector();
     if (speedBoostTimer > 0) speedBoostTimer -= dt;
 
+    const feetBefore = pos.y - currentEyeHeight;
+    const curSurface = collision.getSurfaceHeight(pos.x, feetBefore, pos.z, getTerrainHeight(pos.x, pos.z));
+
     moveSpeedNow = 0;
     if (move.lengthSq() > 0) {
       const boostMul = speedBoostTimer > 0 ? 1.25 : 1.0;
       const sprint = !isCrouching && !prone && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
-      // uphill is slower, downhill a little faster
-      const ahead = getTerrainHeight(pos.x + move.x * 1.5, pos.z + move.z * 1.5) - getTerrainHeight(pos.x, pos.z);
-      const slopeMul = Math.max(0.6, Math.min(1.15, 1 - ahead * 0.18));
+      const aheadSurf = collision.getSurfaceHeight(
+        pos.x + move.x * 1.2,
+        feetBefore,
+        pos.z + move.z * 1.2,
+        getTerrainHeight(pos.x + move.x * 1.2, pos.z + move.z * 1.2)
+      );
+      const ahead = aheadSurf - curSurface;
+      const slopeMul = Math.max(0.68, Math.min(1.15, 1 - ahead * 0.14));
       const speed = (prone ? 1.6 : isCrouching ? 3.8 : sprint ? 11.5 : 6.8) * boostMul * slopeMul;
       moveSpeedNow = speed;
       const stepX = move.x * speed * dt;
       const stepZ = move.z * speed * dt;
-      // feet height decides whether a ledge can be stepped onto (jumping lets you climb low walls)
-      const feet = pos.y - currentEyeHeight;
-      const canStep = (nx, nz) => getTerrainHeight(nx, nz) - feet <= MAX_STEP_UP;
-      const [nx, nz] = collision.moveCircle(pos.x, pos.z, stepX, stepZ, undefined, canStep);
+      const canStep = (nx, nz) => {
+        const nextSurf = collision.getSurfaceHeight(nx, feetBefore, nz, getTerrainHeight(nx, nz));
+        return nextSurf - feetBefore <= MAX_STEP_UP + 0.16;
+      };
+      const [nx, nz] = collision.moveCircle3D(pos.x, feetBefore, pos.z, stepX, stepZ, undefined, canStep);
       pos.x = nx;
       pos.z = nz;
     }
 
-    // Safety guard: never allow the player to remain inside a building footprint
-    if (collision.buildingAt(pos.x, pos.z)) {
-      const [rx, rz] = collision.resolvePosition(pos.x, pos.z);
+    // 3D safety guard: only push out of solid walls/volumes at current feet height (never eject from roofs or interiors)
+    if (collision.isBlockedAt(pos.x, feetBefore, pos.z)) {
+      const [rx, rz] = collision.resolvePosition3D(pos.x, feetBefore, pos.z);
       pos.x = rx;
       pos.z = rz;
     }
 
-    const floorY = getTerrainHeight(pos.x, pos.z) + currentEyeHeight;
-    velY -= 22 * dt;
-    pos.y += velY * dt;
-    if (pos.y <= floorY) {
+    const supportY = collision.getSurfaceHeight(pos.x, pos.y - currentEyeHeight, pos.z, getTerrainHeight(pos.x, pos.z));
+    const floorY = supportY + currentEyeHeight;
+    // Smoothly step up stairs/ramps when grounded without losing traction
+    if (grounded && floorY > pos.y && floorY - pos.y <= MAX_STEP_UP + 0.2) {
       pos.y = floorY;
       velY = 0;
-      grounded = true;
+    } else {
+      velY -= 22 * dt;
+      pos.y += velY * dt;
+      if (pos.y <= floorY) {
+        pos.y = floorY;
+        velY = 0;
+        grounded = true;
+      } else if (pos.y - floorY > 0.35) {
+        grounded = false;
+      }
     }
 
     recoilOffset = Math.max(0, recoilOffset - dt * 0.45);
@@ -356,7 +379,11 @@ export function createFirstPersonController(camera, domElement, collision, scene
     getYaw: () => yaw,
     getPitch: () => pitch,
     getPhase: () => phase,
-    getAltitude: () => pos.y - getTerrainHeight(pos.x, pos.z) - STAND_EYE_HEIGHT,
+    getAltitude: () => {
+      const ground = getTerrainHeight(pos.x, pos.z);
+      const roof = collision.getRoofHeight(pos.x, pos.z, 0.35);
+      return pos.y - Math.max(ground, roof) - STAND_EYE_HEIGHT;
+    },
     isProne: () => prone,
     isCrouching: () => currentEyeHeight < STAND_EYE_HEIGHT - 0.2,
     setFrozen: (v) => {

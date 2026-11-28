@@ -61,7 +61,7 @@ function plazaHeight(x, z, natural) {
   return PLAZA_LEVEL + (natural - PLAZA_LEVEL) * t;
 }
 
-// Pre-compute stair geometry (bottom/top heights from natural ground or the plaza)
+// Pre-compute stair geometry (bottom/top heights refreshed after building pads are registered)
 export const STAIR_FLIGHTS = STAIRS.map((s) => {
   const [ax, az] = s.a;
   const [bx, bz] = s.b;
@@ -71,20 +71,33 @@ export const STAIR_FLIGHTS = STAIRS.map((s) => {
   const hA = getNaturalHeight(ax, az);
   const hB = s.toPlaza ? PLAZA_LEVEL : getNaturalHeight(bx, bz);
   const rise = Math.abs(hB - hA);
-  const steps = Math.max(2, Math.round(rise / 0.17));
+  const steps = Math.max(4, Math.min(28, Math.round(Math.max(rise / 0.17, len / 0.72))));
   return { ...s, ax, az, bx, bz, len, ux, uz, hA, hB, steps };
 });
 
-function stairHeight(x, z) {
+function refreshStairFlights() {
+  for (const f of STAIR_FLIGHTS) {
+    const natA = getNaturalHeight(f.ax, f.az);
+    f.hA = buildingPadHeight(f.ax, f.az, natA);
+    const natB = getNaturalHeight(f.bx, f.bz);
+    f.hB = f.toPlaza ? PLAZA_LEVEL : buildingPadHeight(f.bx, f.bz, natB);
+    const rise = Math.abs(f.hB - f.hA);
+    // Architectural step count: ~17cm riser, capped so treads are crisp (~0.45-0.75m)
+    f.steps = Math.max(4, Math.min(28, Math.round(Math.max(rise / 0.17, f.len / 0.72))));
+  }
+}
+
+function stairHeight(x, z, forMesh = false) {
   for (const f of STAIR_FLIGHTS) {
     const rx = x - f.ax;
     const rz = z - f.az;
     const along = rx * f.ux + rz * f.uz;
     const across = -rx * f.uz + rz * f.ux;
-    if (along < -0.3 || along > f.len + 0.3 || Math.abs(across) > f.width / 2) continue;
+    if (along < -0.3 || along > f.len + 0.3 || Math.abs(across) > f.width / 2 + (forMesh ? 0.6 : 0)) continue;
     const t = Math.max(0, Math.min(1, along / f.len));
-    const k = Math.min(f.steps, Math.floor(t * f.steps + 0.5));
-    return f.hA + ((f.hB - f.hA) * k) / f.steps;
+    const rampY = f.hA + (f.hB - f.hA) * t;
+    // Depress raw terrain mesh vertices slightly under built 3D stairs so snow triangles NEVER poke through treads
+    return forMesh ? rampY - 0.28 : rampY;
   }
   return null;
 }
@@ -186,6 +199,7 @@ export function registerBuildingPads(buildings) {
       }
     }
   }
+  refreshStairFlights();
 }
 
 function buildingPadHeight(x, z, natural) {
@@ -231,10 +245,20 @@ function buildingPadHeight(x, z, natural) {
 
 export function getTerrainHeight(x, z) {
   const natural = getNaturalHeight(x, z);
-  const s = stairHeight(x, z);
+  const s = stairHeight(x, z, false);
   if (s !== null) return s;
   const p = plazaHeight(x, z, natural);
   if (p !== null) return p;
+  return buildingPadHeight(x, z, natural);
+}
+
+/** Height used for rendering the snowy ground mesh (depresses slightly under built 3D stairs/plaza to eliminate z-fighting spikes). */
+export function getTerrainMeshHeight(x, z) {
+  const natural = getNaturalHeight(x, z);
+  const s = stairHeight(x, z, true);
+  if (s !== null) return s;
+  const p = plazaHeight(x, z, natural);
+  if (p !== null) return p - 0.06;
   return buildingPadHeight(x, z, natural);
 }
 

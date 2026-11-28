@@ -84,8 +84,42 @@ function signMesh(width, height, tex) {
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
-  const extraWalls = []; // collision segments {a,b,type}
+  const extraWalls = []; // collision segments {a,b,type,minY,maxY}
   const extraCovers = []; // AABB covers
+  const extraSurfaces = []; // walkable 3D stair/ramp surfaces
+
+  function buildSlopedCheekGeo(x0, z0, y0Bot, y0Top, x1, z1, y1Bot, y1Top, thickness) {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) return null;
+    const nx = (-dz / len) * (thickness * 0.5);
+    const nz = (dx / len) * (thickness * 0.5);
+    const v = [
+      [x0 + nx, y0Bot, z0 + nz],
+      [x0 + nx, y0Top, z0 + nz],
+      [x1 + nx, y1Top, z1 + nz],
+      [x1 + nx, y1Bot, z1 + nz],
+      [x0 - nx, y0Bot, z0 - nz],
+      [x0 - nx, y0Top, z0 - nz],
+      [x1 - nx, y1Top, z1 - nz],
+      [x1 - nx, y1Bot, z1 - nz],
+    ];
+    const quads = [
+      [0, 3, 2, 1],
+      [7, 4, 5, 6],
+      [1, 2, 6, 5],
+      [4, 7, 3, 0],
+      [4, 0, 1, 5],
+      [3, 7, 6, 2],
+    ];
+    const pos = [];
+    for (const [a, b, c, d] of quads) pos.push(...v[a], ...v[b], ...v[c], ...v[a], ...v[c], ...v[d]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }
 
   /* ------------------------------ round plaza ------------------------------ */
   {
@@ -144,7 +178,7 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
           batch.add(new THREE.BoxGeometry(len, 0.06, 0.08), M.rail, V(ex, top + 1.05, ez), -am + Math.PI / 2);
           batch.add(new THREE.BoxGeometry(len, 0.04, 0.06), M.rail, V(ex, top + 0.72, ez), -am + Math.PI / 2);
           if (k % 2 === 0) batch.add(new THREE.BoxGeometry(0.06, 0.68, 0.06), M.rail, V(ex, top + 0.74, ez));
-          extraWalls.push({ type: 'invisible', a: p0, b: p1 });
+          extraWalls.push({ type: 'invisible', a: p0, b: p1, baseY: ground, maxY: top + 1.3 });
         }
       }
     }
@@ -160,42 +194,73 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     const slopeLen = Math.hypot(f.len, f.hB - f.hA);
     const railRot = new THREE.Euler(0, -ang, slopePitch, 'YXZ');
 
-    for (let k = 0; k <= f.steps; k++) {
-      const t = k / f.steps;
-      const h = f.hA + (f.hB - f.hA) * t + 0.08;
-      const cx = f.ax + f.ux * f.len * t;
-      const cz = f.az + f.uz * f.len * t;
-      // Solid monolithic riser rooted 4.5m below low end so treads NEVER float or show sawtooth underside
-      const bottomY = low - 4.5;
+    for (let k = 0; k < f.steps; k++) {
+      const tMid = (k + 0.5) / f.steps;
+      const tTop = (k + 1) / f.steps;
+      const h = f.hA + (f.hB - f.hA) * (goingUp ? tTop : k / f.steps) + 0.08;
+      const cx = f.ax + f.ux * f.len * tMid;
+      const cz = f.az + f.uz * f.len * tMid;
+      // Solid monolithic riser rooted 3.5m below low end so treads NEVER float or show gaps
+      const bottomY = low - 3.5;
       const height = Math.max(0.5, h - bottomY);
-      const depth = run * 1.25;
+      const depth = run + 0.06;
       batch.add(new THREE.BoxGeometry(depth, height, f.width), M.granite, V(cx, bottomY + height / 2, cz), -ang);
-      batch.add(new THREE.BoxGeometry(depth * 0.92, 0.04, f.width - 0.14), M.snow, V(cx, h + 0.02, cz), -ang);
+      batch.add(new THREE.BoxGeometry(run * 0.92, 0.035, f.width - 0.16), M.snow, V(cx, h + 0.018, cz), -ang);
       batch.add(
-        new THREE.BoxGeometry(0.09, 0.03, f.width - 0.12),
+        new THREE.BoxGeometry(0.08, 0.03, f.width - 0.12),
         M.graniteDark,
-        V(cx + f.ux * depth * 0.42 * (goingUp ? -1 : 1), h + 0.045, cz + f.uz * depth * 0.42 * (goingUp ? -1 : 1)),
+        V(cx + f.ux * run * 0.45 * (goingUp ? -1 : 1), h + 0.04, cz + f.uz * run * 0.45 * (goingUp ? -1 : 1)),
         -ang
       );
     }
-    // Continuous sloped cheek walls (deeply rooted) + handrails on both sides
+
+    // Register smooth walkable ramp surface matching the exact visual step height
+    extraSurfaces.push({
+      type: 'ramp',
+      ax: f.ax,
+      az: f.az,
+      bx: f.bx,
+      bz: f.bz,
+      width: f.width,
+      hA: f.hA + 0.08,
+      hB: f.hB + 0.08,
+    });
+
+    // Seamless vertical-ended sloped cheek walls + handrails on both sides
     const midX = (f.ax + f.bx) * 0.5;
     const midZ = (f.az + f.bz) * 0.5;
     const midH = (f.hA + f.hB) * 0.5 + 0.08;
+    const wallLow = low - 3.5;
     for (const side of [-1, 1]) {
       const ox = -f.uz * side * (f.width / 2 + 0.24);
       const oz = f.ux * side * (f.width / 2 + 0.24);
-      // Continuous deeply-rooted sloped granite stringer/cheek wall
-      batch.add(new THREE.BoxGeometry(slopeLen + 0.6, 5.2, 0.5), M.graniteDark, V(midX + ox, midH - 2.0, midZ + oz), 0, null, railRot);
+      const cheekGeo = buildSlopedCheekGeo(
+        f.ax + ox,
+        f.az + oz,
+        wallLow,
+        f.hA + 0.56,
+        f.bx + ox,
+        f.bz + oz,
+        wallLow,
+        f.hB + 0.56,
+        0.48
+      );
+      if (cheekGeo) batch.add(cheekGeo, M.graniteDark, V(0, 0, 0));
       // Continuous sloped handrail
-      batch.add(new THREE.BoxGeometry(slopeLen + 0.3, 0.07, 0.08), M.rail, V(midX + ox, midH + 1.05, midZ + oz), 0, null, railRot);
+      batch.add(new THREE.BoxGeometry(slopeLen + 0.2, 0.07, 0.08), M.rail, V(midX + ox, midH + 1.05, midZ + oz), 0, null, railRot);
       const postCount = Math.max(2, Math.ceil(f.len / 2.2));
       for (let k = 0; k <= postCount; k++) {
         const t = k / postCount;
         const h = f.hA + (f.hB - f.hA) * t + 0.08;
         batch.add(new THREE.BoxGeometry(0.06, 0.55, 0.06), M.rail, V(f.ax + f.ux * f.len * t + ox, h + 0.78, f.az + f.uz * f.len * t + oz));
       }
-      extraWalls.push({ type: 'invisible', a: [f.ax + ox, f.az + oz], b: [f.bx + ox, f.bz + oz] });
+      extraWalls.push({
+        type: 'invisible',
+        a: [f.ax + ox, f.az + oz],
+        b: [f.bx + ox, f.bz + oz],
+        baseY: low,
+        maxY: Math.max(f.hA, f.hB) + 1.3,
+      });
     }
     // Continuous sloped middle handrail for wide flights
     if (f.width > 7.5) {
@@ -280,21 +345,24 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
         batch.add(new THREE.BoxGeometry(0.08, 0.5, 0.08), M.solarFrame, V(px, roofY + 0.25, pz + 0.3));
       }
     }
-    // Entrance pavilion on the facade facing 광운스퀘어 (solid plinth + forecourt + gridded glass + white column)
+    // Entrance pavilion on the facade facing 광운스퀘어 (open center doorway into enterable lobby!)
     const edge = nearestEdge(poly, PLAZA.x, PLAZA.z);
     if (edge) {
       const { mx, mz, nx, nz, ang } = edge;
-      const gy = Math.max(library.baseY, getTerrainHeight(mx + nx * 2.5, mz + nz * 2.5));
+      const gy = library.baseY;
       const ex = mx + nx * 2.2;
       const ez = mz + nz * 2.2;
       const tx = Math.cos(ang);
       const tz = Math.sin(ang);
-      // Solid granite foundation plinth & paved forecourt apron extending 2.5m underground
+      // Solid granite foundation plinth & paved forecourt apron flush with 1st-floor lobby
       batch.add(new THREE.BoxGeometry(19.0, 2.6, 8.0), M.granite, V(ex + nx * 1.0, gy - 1.25, ez + nz * 1.0), -ang);
-      // Dark interior backing behind glass so building facade doesn't clash awkwardly
-      batch.add(new THREE.BoxGeometry(15.6, 5.1, 3.8), M.atriumBack, V(ex - nx * 0.2, gy + 2.55, ez - nz * 0.2), -ang);
-      batch.add(new THREE.BoxGeometry(16, 5.2, 4.4), M.glass, V(ex, gy + 2.6, ez), -ang);
-      for (let i = -4; i <= 4; i++) {
+      // Flanking glass wings leaving a wide 5m open center entrance portal
+      for (const side of [-1, 1]) {
+        const wx = ex + tx * side * 5.2;
+        const wz = ez + tz * side * 5.2;
+        batch.add(new THREE.BoxGeometry(5.6, 5.2, 4.2), M.glass, V(wx, gy + 2.6, wz), -ang);
+      }
+      for (const i of [-4, -3, -2, 2, 3, 4]) {
         batch.add(new THREE.BoxGeometry(0.14, 5.2, 0.14), M.frame, V(ex + tx * i * 2 + nx * 2.2, gy + 2.6, ez + tz * i * 2 + nz * 2.2));
       }
       // Signature white cylindrical support column & cantilevered fascia
@@ -305,27 +373,29 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
       sign.position.set(ex + nx * 4.45, gy + 6.9, ez + nz * 4.45);
       sign.rotation.y = Math.atan2(nx, nz);
       worldGroup.add(sign);
-      // Wide granite steps down from the forecourt
+      // Wide granite steps down from the forecourt + walkable ramp surface
       for (let s = 0; s < 3; s++) {
         batch.add(
-          new THREE.BoxGeometry(14.0, 0.2 * (3 - s) + 1.0, 0.7),
+          new THREE.BoxGeometry(14.0, 0.18 * (3 - s) + 1.0, 0.7),
           M.graniteDark,
-          V(ex + nx * (4.9 + s * 0.7), gy - 0.5 + 0.1 * (3 - s), ez + nz * (4.9 + s * 0.7)),
+          V(ex + nx * (4.9 + s * 0.7), gy - 0.5 + 0.09 * (3 - s), ez + nz * (4.9 + s * 0.7)),
           -ang
         );
       }
-      // Full 3-sided collision for the entrance pavilion so players cannot walk through its sides
-      const fl = [ex - tx * 8.1 + nx * 2.3, ez - tz * 8.1 + nz * 2.3];
-      const fr = [ex + tx * 8.1 + nx * 2.3, ez + tz * 8.1 + nz * 2.3];
-      const bl = [ex - tx * 8.1 - nx * 2.1, ez - tz * 8.1 - nz * 2.1];
-      const br = [ex + tx * 8.1 - nx * 2.1, ez + tz * 8.1 - nz * 2.1];
-      extraWalls.push({ type: 'invisible', a: fl, b: fr });
-      extraWalls.push({ type: 'invisible', a: bl, b: fl });
-      extraWalls.push({ type: 'invisible', a: br, b: fr });
+      extraSurfaces.push({
+        type: 'ramp',
+        ax: ex + nx * 7.2,
+        az: ez + nz * 7.2,
+        bx: mx - nx * 0.4,
+        bz: mz - nz * 0.4,
+        width: 13.0,
+        hA: getTerrainHeight(ex + nx * 7.2, ez + nz * 7.2),
+        hB: gy + 0.08,
+      });
     }
   }
 
-  /* ------------------------------ 화도관 (South Facade Pediment & Atrium) ------------------------------ */
+  /* ------------------------------ 화도관 (South Facade Pediment & Open Atrium) ------------------------------ */
   const hwado = buildings.find((b) => b.name === '화도관');
   if (hwado) {
     // South-facing facade toward the central plaza/lawn
@@ -338,29 +408,39 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
       const ax = mx + nx * 1.2;
       const az = mz + nz * 1.2;
       const atriumH = Math.min(16, hwado.height * 0.76);
-      // Solid granite podium plinth rooted 2.5m underground so columns & glass NEVER sink into snow
-      batch.add(new THREE.BoxGeometry(16.0, 3.2, 4.2), M.granite, V(ax + nx * 0.6, gy - 0.8, az + nz * 0.6), -ang);
-      // Wide granite front entrance steps
+      // Solid granite podium plinth flush with 1st-floor lobby
+      batch.add(new THREE.BoxGeometry(16.0, 2.8, 4.2), M.granite, V(ax + nx * 0.6, gy - 1.35, az + nz * 0.6), -ang);
+      // Wide granite front entrance steps + walkable ramp surface
       for (let s = 0; s < 4; s++) {
         batch.add(
-          new THREE.BoxGeometry(12.5, 0.2 * (4 - s) + 1.2, 0.65),
+          new THREE.BoxGeometry(12.5, 0.16 * (4 - s) + 1.2, 0.65),
           M.graniteDark,
-          V(ax + nx * (2.6 + s * 0.65), gy - 0.6 + 0.1 * (4 - s), az + nz * (2.6 + s * 0.65)),
+          V(ax + nx * (2.6 + s * 0.65), gy - 0.6 + 0.08 * (4 - s), az + nz * (2.6 + s * 0.65)),
           -ang
         );
       }
-      // Solid dark-slate backing behind glass so rear wall windows never bleed through
-      batch.add(new THREE.BoxGeometry(11.6, atriumH, 1.0), M.atriumBack, V(ax - nx * 0.3, gy + 0.8 + atriumH / 2, az - nz * 0.3), -ang);
-      // 4-story recessed gridded glass curtain-wall atrium
-      batch.add(new THREE.BoxGeometry(11.4, atriumH, 0.8), M.glass, V(ax + nx * 0.15, gy + 0.8 + atriumH / 2, az + nz * 0.15), -ang);
-      // Tall square granite piers flanking the atrium
+      extraSurfaces.push({
+        type: 'ramp',
+        ax: ax + nx * 5.2,
+        az: az + nz * 5.2,
+        bx: mx - nx * 0.4,
+        bz: mz - nz * 0.4,
+        width: 11.5,
+        hA: getTerrainHeight(ax + nx * 5.2, az + nz * 5.2),
+        hB: gy + 0.08,
+      });
+      // Upper glass curtain-wall atrium ABOVE the 4.6m enterable ground-floor portal
+      const upperAtriumH = Math.max(4, atriumH - 4.2);
+      batch.add(new THREE.BoxGeometry(11.6, upperAtriumH, 1.0), M.atriumBack, V(ax - nx * 0.3, gy + 4.6 + upperAtriumH / 2, az - nz * 0.3), -ang);
+      batch.add(new THREE.BoxGeometry(11.4, upperAtriumH, 0.8), M.glass, V(ax + nx * 0.15, gy + 4.6 + upperAtriumH / 2, az + nz * 0.15), -ang);
+      // Tall square granite piers flanking the open center entrance
       for (const s of [-6.4, -2.8, 2.8, 6.4]) {
-        batch.add(new THREE.BoxGeometry(1.15, atriumH + 1.2, 2.0), M.booth, V(ax + tx * s + nx * 0.45, gy + 0.8 + (atriumH + 1.2) / 2, az + tz * s + nz * 0.45), -ang);
+        batch.add(new THREE.BoxGeometry(1.15, atriumH + 1.2, 2.0), M.booth, V(ax + tx * s + nx * 0.45, gy + (atriumH + 1.2) / 2, az + tz * s + nz * 0.45), -ang);
       }
-      // Classical granite cornice + clean flat-faced extruded triangular pediment (zero cone crease)
-      batch.add(new THREE.BoxGeometry(15.4, 1.1, 2.5), M.booth, V(ax + nx * 0.45, gy + 0.8 + atriumH + 1.4, az + nz * 0.45), -ang);
+      // Classical granite cornice + clean flat-faced extruded triangular pediment
+      batch.add(new THREE.BoxGeometry(15.4, 1.1, 2.5), M.booth, V(ax + nx * 0.45, gy + atriumH + 1.4, az + nz * 0.45), -ang);
       const pedGeo = createPedimentGeometry(15.2, 3.2, 2.2);
-      batch.add(pedGeo, M.booth, V(ax + nx * 0.45, gy + 0.8 + atriumH + 1.95, az + nz * 0.45), -ang);
+      batch.add(pedGeo, M.booth, V(ax + nx * 0.45, gy + atriumH + 1.95, az + nz * 0.45), -ang);
     }
   }
 
@@ -497,16 +577,16 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     }
   }
 
-  return { extraWalls, extraCovers };
+  return { extraWalls, extraCovers, extraSurfaces };
 }
 
 /* ------------------------------ helpers ------------------------------ */
 
 function nearestEdge(poly, px, pz) {
   let best = null;
-  for (let i = 0; i < poly.length - 1; i++) {
+  for (let i = 0; i < poly.length; i++) {
     const [x1, z1] = poly[i];
-    const [x2, z2] = poly[i + 1];
+    const [x2, z2] = poly[(i + 1) % poly.length];
     const dx = x2 - x1;
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);

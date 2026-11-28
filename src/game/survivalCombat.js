@@ -429,13 +429,55 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     return { category: 'ammo', count: extra.count || 30, label: `❄️ 눈덩이 탄약 +${extra.count || 30}`, color: '#e0f2fe' };
   }
 
-  function placeDrop(drop, x, z) {
-    const [fx, fz] = collision.findFreeSpot(x, z, 0.4, 10);
+  function placeDrop(drop, x, z, exactY = null) {
+    let fx = x;
+    let fz = z;
+    let y;
+    if (exactY !== null) {
+      y = exactY + 0.75;
+    } else {
+      [fx, fz] = collision.findFreeSpot(x, z, 0.4, 10);
+      y = getTerrainHeight(fx, fz) + 0.75;
+    }
     const { group, model } = buildLootVisual(drop);
-    const y = getTerrainHeight(fx, fz) + 0.75;
     group.position.set(fx, y, fz);
     scene.add(group);
     drops.push({ mesh: group, model, drop, x: fx, z: fz, baseY: y, age: Math.random() * 6 });
+  }
+
+  /** Spawns PUBG-style weapons, armor, meds, and ammo inside campus building interiors and on rooftops. */
+  function spawnBuildingLoot() {
+    const indoorSpots = world.interiorLootSpots || [];
+    const roofSpots = world.rooftopLootSpots || [];
+
+    const spawnSpot = (spot, isRoof) => {
+      const r = Math.random();
+      let item;
+      if (r < (isRoof ? 0.42 : 0.34)) item = makeDrop('primary', { key: pick(GROUND_PRIMARY) });
+      else if (r < 0.52) item = makeDrop('sidearm', { key: pick(GROUND_SIDEARM) });
+      else if (r < 0.65) item = makeDrop('helmet', { level: isRoof && Math.random() < 0.35 ? 3 : Math.random() < 0.5 ? 2 : 1 });
+      else if (r < 0.77) item = makeDrop('vest', { level: isRoof && Math.random() < 0.35 ? 3 : Math.random() < 0.5 ? 2 : 1 });
+      else if (r < 0.87) item = makeDrop('medkit');
+      else if (r < 0.94) item = makeDrop('drink');
+      else item = makeDrop('flashbang', { count: 2 });
+      placeDrop(item, spot.x, spot.z, spot.y);
+      if (item.category === 'primary' || item.category === 'sidearm') {
+        placeDrop(makeDrop('ammo', { count: 30 }), spot.x + 1.0, spot.z + 0.6, spot.y);
+      }
+    };
+
+    // Sample up to 42 indoor spots and 26 rooftop spots so buildings & roofs feel rewarding without clutter
+    const pickSubset = (arr, limit) => {
+      if (arr.length <= limit) return arr;
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy.slice(0, limit);
+    };
+    for (const s of pickSubset(indoorSpots, 42)) spawnSpot(s, false);
+    for (const s of pickSubset(roofSpots, 26)) spawnSpot(s, true);
   }
 
   // 무기는 눈사람만 떨군다: snowmen are the only source of guns on the ground
@@ -1309,8 +1351,9 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
   function nearestPlayerDrop() {
     if (!lastPlayerPos) return null;
     let best = null;
-    let bd = 2.6;
+    let bd = 2.8;
     for (const d of drops) {
+      if (Math.abs(d.baseY - lastPlayerPos.y) > 2.8) continue;
       const dist = Math.hypot(lastPlayerPos.x - d.x, lastPlayerPos.z - d.z);
       if (dist < bd) {
         bd = dist;
@@ -1325,13 +1368,14 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     const d = nearestPlayerDrop();
     if (!d) return false;
     const it = d.drop;
+    const dropFloorY = lastPlayerPos ? lastPlayerPos.y - 1.75 : null;
     const replaceInto = (slotNum) => {
       const old = slots[slotNum];
       slots[slotNum] = { key: it.key, mag: 0 };
       if (old) {
-        // drop the old weapon (and unload its snow back into the pouch)
+        // drop the old weapon right at the player's current floor/rooftop level
         inventory.snowballs += old.mag;
-        placeDrop(makeDrop(slotNum === 1 ? 'primary' : 'sidearm', { key: old.key }), lastPlayerPos.x + 1.2, lastPlayerPos.z);
+        placeDrop(makeDrop(slotNum === 1 ? 'primary' : 'sidearm', { key: old.key }), lastPlayerPos.x + 1.0, lastPlayerPos.z, dropFloorY);
       }
       // auto-load from pouch
       const spec = WEAPON_CATALOG[it.key];
@@ -1344,11 +1388,11 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     else if (it.category === 'sidearm') replaceInto(2);
     else if (it.category === 'helmet') {
       if (it.level <= inventory.helmet) return feedNo('더 좋은 뚝배기를 쓰고 있습니다');
-      if (inventory.helmet) placeDrop(makeDrop('helmet', { level: inventory.helmet }), lastPlayerPos.x + 1.2, lastPlayerPos.z);
+      if (inventory.helmet) placeDrop(makeDrop('helmet', { level: inventory.helmet }), lastPlayerPos.x + 1.0, lastPlayerPos.z, dropFloorY);
       inventory.helmet = it.level;
     } else if (it.category === 'vest') {
       if (it.level <= inventory.vest) return feedNo('더 좋은 조끼를 입고 있습니다');
-      if (inventory.vest) placeDrop(makeDrop('vest', { level: inventory.vest }), lastPlayerPos.x + 1.2, lastPlayerPos.z);
+      if (inventory.vest) placeDrop(makeDrop('vest', { level: inventory.vest }), lastPlayerPos.x + 1.0, lastPlayerPos.z, dropFloorY);
       inventory.vest = it.level;
     } else if (it.category === 'flashbang') inventory.flashbangs += it.count;
     else if (it.category === 'medkit') inventory.medkits += it.count;
@@ -1392,6 +1436,7 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     Object.assign(inventory, { snowballs: 0, flashbangs: 0, medkits: 0, drinks: 0, helmet: 0, vest: 0 });
     onWeaponModelChange?.('hands');
     for (const s of snowmen) placeSnowman(s);
+    spawnBuildingLoot();
     resetBots();
     matchTime = 0;
 

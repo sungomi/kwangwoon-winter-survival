@@ -21,12 +21,12 @@ export const PLAZA = {
   ringStep: 0.3,
 };
 
-// Grand staircases: positioned cleanly in open corridors with zero building overlap
+// Grand staircases: crisp architectural proportions in open corridors with zero building overlap
 export const STAIRS = [
   // West approach from 광운로 corridor between 80주년기념관 and 복지관 up to the plaza rim
-  { id: 'plaza-west', a: [-33, -1], b: [-21, 10], width: 8.5, toPlaza: true },
-  // Library entrance steps (80주년기념관 forecourt up to the north rim of the plaza)
-  { id: 'library-front', a: [-9, -11], b: [-7, 2], width: 8.5, toPlaza: true, down: true },
+  { id: 'plaza-west', a: [-29, 3], b: [-21, 10], width: 8.5, toPlaza: true },
+  // Library approach steps from 80주년기념관 forecourt up to the north rim of the plaza
+  { id: 'library-front', a: [-8, -5], b: [-7, 2], width: 8.5, toPlaza: true, down: true },
 ];
 
 // Raised planter terraces (cover + walls), stepping down to the south-east of the plaza

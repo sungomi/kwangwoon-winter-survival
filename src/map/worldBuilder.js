@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { createBuildingFacadeTexture, createPitchTexture } from './textures.js';
-import { getTerrainHeight, getFootprintMinHeight, registerBuildingPads } from './terrain.js';
+import { getTerrainHeight, getTerrainMeshHeight, getFootprintMinHeight, registerBuildingPads } from './terrain.js';
 import { createStaticBatcher } from '../utils/mergeByMaterial.js';
 import { buildCampusFeatures } from './campusFeatures3d.js';
+import { isEnterableCampusBuilding, buildEnterableBuilding, LOBBY_HEIGHT } from './buildingInteriors.js';
 import { PLAZA, LIBRARY_LAWN } from '../data/campusFeatures.js';
 import { STAIR_FLIGHTS } from './terrain.js';
 
@@ -174,7 +175,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
   for (let i = 0; i < gPos.count; i++) {
     const vx = gPos.getX(i);
     const vz = gPos.getZ(i);
-    gPos.setY(i, getTerrainHeight(vx, vz));
+    gPos.setY(i, getTerrainMeshHeight(vx, vz));
   }
   groundGeo.computeVertexNormals();
   const groundMat = new THREE.MeshStandardMaterial({ color: '#d8e4f0', roughness: 0.92, metalness: 0.02 });
@@ -251,11 +252,18 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       geo.computeVertexNormals();
       flatBatch.add(geo, roadMat, ORIGIN);
 
-      // Circular joint cap at polyline bends so road turns have zero V-notches
+      // Terrain-conforming circular joint cap at polyline bends (zero protruding discs on slopes)
       if (i > 0) {
         const cap = new THREE.CircleGeometry(halfW, 10);
         cap.rotateX(-Math.PI / 2);
-        flatBatch.add(cap, roadMat, new THREE.Vector3(x1, getTerrainHeight(x1, z1) + 0.22, z1));
+        const capPos = cap.attributes.position;
+        for (let ci = 0; ci < capPos.count; ci++) {
+          const vx = x1 + capPos.getX(ci);
+          const vz = z1 + capPos.getZ(ci);
+          capPos.setXYZ(ci, vx, getTerrainHeight(vx, vz) + 0.22, vz);
+        }
+        cap.computeVertexNormals();
+        flatBatch.add(cap, roadMat, ORIGIN);
       }
     }
   }
@@ -537,6 +545,10 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       const isWall = f.type === 'wall';
       const plinthH = isWall ? 2.1 : 0.72;
       const railTopOff = 1.02;
+      const yA = getTerrainHeight(ax, az);
+      const yB = getTerrainHeight(bx, bz);
+      f.baseY = Math.min(yA, yB);
+      f.maxY = Math.max(yA, yB) + plinthH + (isWall ? 0.35 : railTopOff + 0.3);
       const pieces = Math.max(1, Math.ceil(len / 3.5));
 
       for (let k = 0; k < pieces; k++) {
@@ -719,6 +731,10 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
   const plinthMatCache = new Map();
   const parapetMatCache = new Map();
   const buildings = [];
+  const walls = [];
+  const surfaces = [];
+  const interiorLootSpots = [];
+  const rooftopLootSpots = [];
 
   for (const b of mapData.buildings) {
     if (!b.polygon || b.polygon.length < 3) continue;
@@ -726,16 +742,19 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     // Leveled pad height (guaranteed by registerBuildingPads so no floor is buried on slopes)
     const padY = b.padY !== undefined ? b.padY : getTerrainHeight(bounds.cx, bounds.cz);
     const minFootY = getFootprintMinHeight(b.polygon);
-    // Visible 0.85m stone foundation plinth above padY, rooted 6m underground -> zero floating corners
-    const VISIBLE_PLINTH = 0.85;
+    const enterable = isEnterableCampusBuilding(b, bounds);
+    // Enterable campus buildings: open 1st-floor lobby (padY..padY+LOBBY_HEIGHT), upper extruded body above it!
+    // Non-enterable buildings: visible 0.85m stone foundation plinth above padY, rooted 6m underground.
+    const VISIBLE_PLINTH = enterable ? 0 : 0.85;
     const plinthBottom = Math.min(minFootY, padY) - 6.0;
     const plinthHeight = Math.max(1.5, padY + VISIBLE_PLINTH - plinthBottom);
-    const bodyBaseY = padY + VISIBLE_PLINTH;
-    const bodyHeight = Math.max(4.0, b.height - VISIBLE_PLINTH);
+    const bodyBaseY = enterable ? padY + LOBBY_HEIGHT : padY + VISIBLE_PLINTH;
+    const bodyHeight = enterable ? Math.max(3.5, b.height - LOBBY_HEIGHT) : Math.max(4.0, b.height - VISIBLE_PLINTH);
+    const totalHeight = bodyBaseY + bodyHeight - padY;
 
     const shape = createShapeFromPolygon(b.polygon);
 
-    // 1) Above-ground building body (starts cleanly at padY + 0.85m, zero buried windows)
+    // 1) Above-ground building body (or upper floors for enterable campus buildings)
     const geo = new THREE.ExtrudeGeometry(shape, {
       depth: bodyHeight,
       bevelEnabled: false,
@@ -789,11 +808,30 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     });
     plinthGeo.rotateX(-Math.PI / 2);
     const plinthMesh = new THREE.Mesh(plinthGeo, plinthMatCache.get(plinthColor));
-    // Flush at y=0 (zero coplanar overlap with body -> eliminates z-fighting teeth!)
-    plinthMesh.position.y = -plinthHeight;
+    // Flush under body (or under 1st-floor slab for enterable campus buildings)
+    plinthMesh.position.y = enterable ? -(LOBBY_HEIGHT + plinthHeight) : -plinthHeight;
     plinthMesh.castShadow = b.isCampus;
     plinthMesh.receiveShadow = true;
     mesh.add(plinthMesh);
+
+    let interiorInfo = null;
+    if (enterable) {
+      interiorInfo = buildEnterableBuilding({
+        b,
+        bounds,
+        padY,
+        roofY: padY + totalHeight,
+        wallMat,
+        plinthMat: plinthMatCache.get(plinthColor),
+        batch,
+        allBuildings: mapData.buildings,
+        walls,
+        covers,
+        surfaces,
+        interiorLootSpots,
+        rooftopLootSpots,
+      });
+    }
 
     if (b.isCampus || bodyHeight >= 22) {
       const edgesGeo = new THREE.EdgesGeometry(geo, 24);
@@ -940,7 +978,10 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       id: b.id,
       name: b.name,
       isCampus: b.isCampus,
-      height: bodyHeight + VISIBLE_PLINTH,
+      enterable,
+      floorY: interiorInfo?.floorY,
+      ceilingY: interiorInfo?.ceilingY,
+      height: totalHeight,
       baseY: padY,
       bodyBaseY,
       plinthBottom,
@@ -1000,7 +1041,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       b.destroyed = false;
       b.collapseProgress = 0;
       b.mesh.scale.set(1, 1, 1);
-      b.mesh.position.set(0, b.baseY, 0);
+      b.mesh.position.set(0, b.bodyBaseY, 0);
       b.mesh.rotation.set(0, 0, 0);
       b.mesh.visible = true;
     }
@@ -1008,6 +1049,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
 
   const landscape = buildCampusFeatures(worldGroup, batch, buildings, mapData.campusOutlines);
   covers.push(...landscape.extraCovers);
+  surfaces.push(...(landscape.extraSurfaces || []));
 
   flatBatch.flush(worldGroup, { castShadow: false, receiveShadow: true });
   batch.flush(worldGroup);
@@ -1030,6 +1072,10 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     buildings,
     covers,
     fences: fences.concat(landscape.extraWalls),
+    walls,
+    surfaces,
+    interiorLootSpots,
+    rooftopLootSpots,
     updateLabels,
     resetAll,
     animateFestive,
