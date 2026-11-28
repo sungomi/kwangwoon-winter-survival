@@ -543,20 +543,21 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
         maxZ: wallZ + 0.5,
         topY: wallTopY,
       });
-      // Grand central cliff staircase climbing steeply through the retaining wall from lawn up to 화도관 terrace
+      // Grand central cliff staircase climbing through the retaining wall only if there is an actual vertical rise
       const stMidX = (stairX0 + stairX1) * 0.5;
       const stW = stairX1 - stairX0;
-      const stZBot = wallZ + 12.0;
+      const stZBot = wallZ + 10.0;
       const stZTop = wallZ - 0.4;
       const stHBot = getTerrainHeight(stMidX, stZBot);
-      const stSteps = 26;
+      const stRise = wallTopY - stHBot;
+      const stSteps = Math.max(6, Math.min(28, Math.round(Math.max(Math.abs(stRise) / 0.18, 10))));
       const stRun = (stZBot - stZTop) / stSteps;
       for (let k = 0; k < stSteps; k++) {
         const t = (k + 0.5) / stSteps;
-        const sy = stHBot + (wallTopY - stHBot) * ((k + 1) / stSteps);
+        const sy = stHBot + stRise * ((k + 1) / stSteps);
         const sz = stZBot - (stZBot - stZTop) * t;
-        const sh = Math.max(0.5, sy - (stHBot - 3.5));
-        batch.add(new THREE.BoxGeometry(stW, sh, stRun + 0.08), M.granite, V(stMidX, (stHBot - 3.5) + sh * 0.5, sz));
+        const sh = Math.max(0.5, sy - (Math.min(stHBot, wallTopY) - 3.5));
+        batch.add(new THREE.BoxGeometry(stW, sh, stRun + 0.08), M.granite, V(stMidX, (Math.min(stHBot, wallTopY) - 3.5) + sh * 0.5, sz));
         batch.add(new THREE.BoxGeometry(stW - 0.16, 0.03, stRun * 0.9), M.snow, V(stMidX, sy + 0.015, sz));
       }
       extraSurfaces.push({
