@@ -620,14 +620,13 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     }
   }
 
-  // Giant Christmas Tree in Kwangwoon Central Plaza
+  // Giant Christmas Tree in the 80주년기념관 Lawn Plaza (keeps 노천극장 stage completely open!)
   const twinkleLights = [];
   const garlandBase = ['#ff3b30', '#34c759', '#ffd60a'].map((c) => new THREE.Color(c));
   const garlandMats = garlandBase.map((c) => new THREE.MeshBasicMaterial({ color: c.clone() }));
   const garlandBulbGeo = new THREE.SphereGeometry(0.22, 6, 5);
   const xmasTree = new THREE.Group();
-  // sits in the middle of the sunken round plaza
-  xmasTree.position.set(PLAZA.x, getTerrainHeight(PLAZA.x, PLAZA.z), PLAZA.z);
+  xmasTree.position.set(30, getTerrainHeight(30, -42), -42);
 
   const treeTrunk = new THREE.Mesh(
     new THREE.CylinderGeometry(1.4, 1.8, 4, 8),

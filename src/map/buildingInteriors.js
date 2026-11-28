@@ -145,6 +145,7 @@ export function buildEnterableBuilding({
   const floorY = padY + 0.08;
   const ceilingY = padY + LOBBY_HEIGHT;
   const edges = extractEdges(poly, bounds.cx, bounds.cz);
+  const isOpenPiloti = b.name === '복지관';
 
   // 1) Pick up to 2 doorway edges (front facing central plaza + a second well-spaced edge)
   const doorCandidates = edges
@@ -157,7 +158,7 @@ export function buildEnterableBuilding({
 
   const doorEdgeSet = new Set();
   const doorInfos = [];
-  if (doorCandidates.length > 0) {
+  if (!isOpenPiloti && doorCandidates.length > 0) {
     const first = doorCandidates[0].e;
     doorEdgeSet.add(first.idx);
     doorInfos.push(first);
@@ -175,113 +176,160 @@ export function buildEnterableBuilding({
   const shape = createShape(poly);
   const floorGeo = new THREE.ShapeGeometry(shape);
   floorGeo.rotateX(-Math.PI / 2);
-  batch.add(floorGeo, IM.floorTile, V(0, floorY, 0));
+  batch.add(floorGeo, isOpenPiloti ? IM.floorDark : IM.floorTile, V(0, floorY, 0));
 
   const ceilGeo = new THREE.ShapeGeometry(shape);
   ceilGeo.rotateX(-Math.PI / 2);
   batch.add(ceilGeo, IM.ceiling, V(0, ceilingY - 0.05, 0));
 
-  // 3) 1st-floor perimeter walls with open doorways & walkable entrance ramps
+  // 3) 1st-floor perimeter: either 100% open pass-through piloti (정문 복지관) or walls with open doorways
   const extWallMat = plinthMat || IM.innerWall;
-  for (const e of edges) {
-    const hasDoor = doorEdgeSet.has(e.idx);
-    const addWallSpan = (t0, t1) => {
-      const spanLen = (t1 - t0) * e.len;
-      if (spanLen < 0.25) return;
-      const sx = e.a[0] + e.dx * t0;
-      const sz = e.a[1] + e.dz * t0;
-      const ex = e.a[0] + e.dx * t1;
-      const ez = e.a[1] + e.dz * t1;
-      const mx = (sx + ex) * 0.5;
-      const mz = (sz + ez) * 0.5;
-      // Outer architectural wall + inner plaster face
+  if (isOpenPiloti) {
+    // Open piloti breezeway: NO perimeter blocking walls! Only architectural support columns + smooth approach ramps all around.
+    for (const e of edges) {
+      const colCount = Math.max(1, Math.floor(e.len / 7.5));
+      for (let k = 0; k <= colCount; k++) {
+        const t = k / colCount;
+        const px = e.a[0] + e.dx * t;
+        const pz = e.a[1] + e.dz * t;
+        batch.add(new THREE.BoxGeometry(0.85, LOBBY_HEIGHT, 0.85), IM.pillar, V(px, padY + LOBBY_HEIGHT * 0.5, pz));
+        batch.add(new THREE.BoxGeometry(1.05, 0.4, 1.05), IM.pillarBase, V(px, padY + 0.2, pz));
+        covers.push({
+          x: px,
+          z: pz,
+          minY: padY,
+          topY: ceilingY,
+          minX: px - 0.5,
+          maxX: px + 0.5,
+          minZ: pz - 0.5,
+          maxZ: pz + 0.5,
+        });
+      }
+      // Upper perimeter fascia beam so the piloti opening looks clean and architectural
       batch.add(
-        new THREE.BoxGeometry(spanLen + 0.08, LOBBY_HEIGHT, WALL_THICK),
+        new THREE.BoxGeometry(e.len + 0.2, 0.55, WALL_THICK + 0.1),
         extWallMat,
-        V(mx, padY + LOBBY_HEIGHT * 0.5, mz),
+        V(e.mx, ceilingY - 0.28, e.mz),
         -e.ang
       );
-      batch.add(
-        new THREE.BoxGeometry(spanLen - 0.1, LOBBY_HEIGHT - 0.2, 0.08),
-        IM.innerWall,
-        V(mx - e.nx * (WALL_THICK * 0.5 + 0.02), padY + LOBBY_HEIGHT * 0.5, mz - e.nz * (WALL_THICK * 0.5 + 0.02)),
-        -e.ang
-      );
-      walls.push({
-        a: [sx, sz],
-        b: [ex, ez],
-        minY: padY - 1.2,
-        maxY: ceilingY,
-        thick: WALL_THICK + 0.08,
-      });
-    };
-
-    if (!hasDoor) {
-      addWallSpan(0, 1);
-    } else {
-      const halfFrac = Math.min(0.42, (DOOR_WIDTH * 0.5) / e.len);
-      addWallSpan(0, 0.5 - halfFrac);
-      addWallSpan(0.5 + halfFrac, 1);
-
-      // Doorway header (transom above 3.35m)
-      const headerH = LOBBY_HEIGHT - DOOR_HEIGHT;
-      batch.add(
-        new THREE.BoxGeometry(DOOR_WIDTH + 0.2, headerH, WALL_THICK + 0.04),
-        extWallMat,
-        V(e.mx, padY + DOOR_HEIGHT + headerH * 0.5, e.mz),
-        -e.ang
-      );
-      // Dark metal doorframe jambs + lintel + canopy
-      for (const s of [-1, 1]) {
+      // Smooth walkable ramp connecting outside terrain to the open piloti floor along every long edge
+      if (e.len >= 6.0) {
+        const outX = e.mx + e.nx * 3.0;
+        const outZ = e.mz + e.nz * 3.0;
+        const outY = getTerrainHeight(outX, outZ);
+        surfaces.push({
+          type: 'ramp',
+          ax: outX,
+          az: outZ,
+          bx: e.mx - e.nx * 0.8,
+          bz: e.mz - e.nz * 0.8,
+          width: Math.max(4.0, e.len - 2.0),
+          hA: Math.min(outY, floorY),
+          hB: floorY,
+        });
+      }
+    }
+  } else {
+    for (const e of edges) {
+      const hasDoor = doorEdgeSet.has(e.idx);
+      const addWallSpan = (t0, t1) => {
+        const spanLen = (t1 - t0) * e.len;
+        if (spanLen < 0.25) return;
+        const sx = e.a[0] + e.dx * t0;
+        const sz = e.a[1] + e.dz * t0;
+        const ex = e.a[0] + e.dx * t1;
+        const ez = e.a[1] + e.dz * t1;
+        const mx = (sx + ex) * 0.5;
+        const mz = (sz + ez) * 0.5;
+        // Outer architectural wall + inner plaster face
         batch.add(
-          new THREE.BoxGeometry(0.18, DOOR_HEIGHT, WALL_THICK + 0.14),
-          IM.doorFrame,
-          V(e.mx + e.ux * s * (DOOR_WIDTH * 0.5), padY + DOOR_HEIGHT * 0.5, e.mz + e.uz * s * (DOOR_WIDTH * 0.5)),
+          new THREE.BoxGeometry(spanLen + 0.08, LOBBY_HEIGHT, WALL_THICK),
+          extWallMat,
+          V(mx, padY + LOBBY_HEIGHT * 0.5, mz),
           -e.ang
         );
-      }
-      batch.add(
-        new THREE.BoxGeometry(DOOR_WIDTH + 0.3, 0.18, WALL_THICK + 0.18),
-        IM.doorFrame,
-        V(e.mx, padY + DOOR_HEIGHT, e.mz),
-        -e.ang
-      );
-      // Welcoming entrance light bar + overhang canopy
-      batch.add(
-        new THREE.BoxGeometry(DOOR_WIDTH + 1.4, 0.24, 2.2),
-        IM.doorFrame,
-        V(e.mx + e.nx * 1.15, padY + DOOR_HEIGHT + 0.35, e.mz + e.nz * 1.15),
-        -e.ang
-      );
-      batch.add(
-        new THREE.BoxGeometry(DOOR_WIDTH - 0.6, 0.08, 0.25),
-        IM.lightPanel,
-        V(e.mx + e.nx * 0.6, padY + DOOR_HEIGHT + 0.18, e.mz + e.nz * 0.6),
-        -e.ang
-      );
+        batch.add(
+          new THREE.BoxGeometry(spanLen - 0.1, LOBBY_HEIGHT - 0.2, 0.08),
+          IM.innerWall,
+          V(mx - e.nx * (WALL_THICK * 0.5 + 0.02), padY + LOBBY_HEIGHT * 0.5, mz - e.nz * (WALL_THICK * 0.5 + 0.02)),
+          -e.ang
+        );
+        walls.push({
+          a: [sx, sz],
+          b: [ex, ez],
+          minY: padY - 1.2,
+          maxY: ceilingY,
+          thick: WALL_THICK + 0.08,
+        });
+      };
 
-      // Walkable entrance threshold & steps connecting outside ground smoothly to floorY
-      const outX = e.mx + e.nx * 2.6;
-      const outZ = e.mz + e.nz * 2.6;
-      const outY = getTerrainHeight(outX, outZ);
-      const stepDrop = floorY - outY;
-      const apronH = Math.max(0.4, Math.abs(stepDrop)) + 1.4;
-      batch.add(
-        new THREE.BoxGeometry(DOOR_WIDTH + 0.8, apronH, 2.8),
-        IM.threshold,
-        V(e.mx + e.nx * 1.35, Math.min(floorY, outY) + Math.abs(stepDrop) * 0.3 - apronH * 0.5 + 0.25, e.mz + e.nz * 1.35),
-        -e.ang
-      );
-      surfaces.push({
-        type: 'ramp',
-        ax: outX,
-        az: outZ,
-        bx: e.mx - e.nx * 0.6,
-        bz: e.mz - e.nz * 0.6,
-        width: DOOR_WIDTH + 0.4,
-        hA: Math.min(outY, floorY),
-        hB: floorY,
-      });
+      if (!hasDoor) {
+        addWallSpan(0, 1);
+      } else {
+        const halfFrac = Math.min(0.42, (DOOR_WIDTH * 0.5) / e.len);
+        addWallSpan(0, 0.5 - halfFrac);
+        addWallSpan(0.5 + halfFrac, 1);
+
+        // Doorway header (transom above 3.35m)
+        const headerH = LOBBY_HEIGHT - DOOR_HEIGHT;
+        batch.add(
+          new THREE.BoxGeometry(DOOR_WIDTH + 0.2, headerH, WALL_THICK + 0.04),
+          extWallMat,
+          V(e.mx, padY + DOOR_HEIGHT + headerH * 0.5, e.mz),
+          -e.ang
+        );
+        // Dark metal doorframe jambs + lintel + canopy
+        for (const s of [-1, 1]) {
+          batch.add(
+            new THREE.BoxGeometry(0.18, DOOR_HEIGHT, WALL_THICK + 0.14),
+            IM.doorFrame,
+            V(e.mx + e.ux * s * (DOOR_WIDTH * 0.5), padY + DOOR_HEIGHT * 0.5, e.mz + e.uz * s * (DOOR_WIDTH * 0.5)),
+            -e.ang
+          );
+        }
+        batch.add(
+          new THREE.BoxGeometry(DOOR_WIDTH + 0.3, 0.18, WALL_THICK + 0.18),
+          IM.doorFrame,
+          V(e.mx, padY + DOOR_HEIGHT, e.mz),
+          -e.ang
+        );
+        // Welcoming entrance light bar + overhang canopy
+        batch.add(
+          new THREE.BoxGeometry(DOOR_WIDTH + 1.4, 0.24, 2.2),
+          IM.doorFrame,
+          V(e.mx + e.nx * 1.15, padY + DOOR_HEIGHT + 0.35, e.mz + e.nz * 1.15),
+          -e.ang
+        );
+        batch.add(
+          new THREE.BoxGeometry(DOOR_WIDTH - 0.6, 0.08, 0.25),
+          IM.lightPanel,
+          V(e.mx + e.nx * 0.6, padY + DOOR_HEIGHT + 0.18, e.mz + e.nz * 0.6),
+          -e.ang
+        );
+
+        // Walkable entrance threshold & steps connecting outside ground smoothly to floorY
+        const outX = e.mx + e.nx * 2.6;
+        const outZ = e.mz + e.nz * 2.6;
+        const outY = getTerrainHeight(outX, outZ);
+        const stepDrop = floorY - outY;
+        const apronH = Math.max(0.4, Math.abs(stepDrop)) + 1.4;
+        batch.add(
+          new THREE.BoxGeometry(DOOR_WIDTH + 0.8, apronH, 2.8),
+          IM.threshold,
+          V(e.mx + e.nx * 1.35, Math.min(floorY, outY) + Math.abs(stepDrop) * 0.3 - apronH * 0.5 + 0.25, e.mz + e.nz * 1.35),
+          -e.ang
+        );
+        surfaces.push({
+          type: 'ramp',
+          ax: outX,
+          az: outZ,
+          bx: e.mx - e.nx * 0.6,
+          bz: e.mz - e.nz * 0.6,
+          width: DOOR_WIDTH + 0.4,
+          hA: Math.min(outY, floorY),
+          hB: floorY,
+        });
+      }
     }
   }
 

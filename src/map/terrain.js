@@ -68,22 +68,22 @@ export const STAIR_FLIGHTS = STAIRS.map((s) => {
   const len = Math.hypot(bx - ax, bz - az);
   const ux = (bx - ax) / len;
   const uz = (bz - az) / len;
-  const hA = getNaturalHeight(ax, az);
+  const hA = s.fromPlaza ? PLAZA_LEVEL : getNaturalHeight(ax, az);
   const hB = s.toPlaza ? PLAZA_LEVEL : getNaturalHeight(bx, bz);
   const rise = Math.abs(hB - hA);
-  const steps = Math.max(4, Math.min(28, Math.round(Math.max(rise / 0.17, len / 0.72))));
+  const steps = Math.max(4, Math.min(32, Math.round(Math.max(rise / 0.17, len / 0.72))));
   return { ...s, ax, az, bx, bz, len, ux, uz, hA, hB, steps };
 });
 
 function refreshStairFlights() {
   for (const f of STAIR_FLIGHTS) {
     const natA = getNaturalHeight(f.ax, f.az);
-    f.hA = buildingPadHeight(f.ax, f.az, natA);
+    f.hA = f.fromPlaza ? PLAZA_LEVEL : buildingPadHeight(f.ax, f.az, natA);
     const natB = getNaturalHeight(f.bx, f.bz);
     f.hB = f.toPlaza ? PLAZA_LEVEL : buildingPadHeight(f.bx, f.bz, natB);
     const rise = Math.abs(f.hB - f.hA);
     // Architectural step count: ~17cm riser, capped so treads are crisp (~0.45-0.75m)
-    f.steps = Math.max(4, Math.min(28, Math.round(Math.max(rise / 0.17, f.len / 0.72))));
+    f.steps = Math.max(4, Math.min(32, Math.round(Math.max(rise / 0.17, f.len / 0.72))));
   }
 }
 

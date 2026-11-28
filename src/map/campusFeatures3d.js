@@ -121,40 +121,98 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     return geo;
   }
 
-  /* ------------------------------ round plaza ------------------------------ */
+  /* ------------------------------ 노천극장 · 광운스퀘어 (Stepped Outdoor Amphitheater) ------------------------------ */
   {
     const { x, z, radius, rings, ringStep } = PLAZA;
     const top = PLAZA_LEVEL;
-    // outer paving annulus (lifted cleanly above terrain mesh triangles)
+    const stageWoodMat = new THREE.MeshLambertMaterial({ color: '#7c5233' });
+    const benchWoodMat = new THREE.MeshLambertMaterial({ color: '#8f623d' });
+    const stageLightMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+
+    // Outer paved promenade annulus around the amphitheater rim
     const outer = new THREE.RingGeometry(rings[rings.length - 1], radius + 0.2, 64, 1);
     outer.rotateX(-Math.PI / 2);
     batch.add(outer, M.paving, V(x, top + 0.08, z));
-    // decorative granite bands on the outer paving
-    for (const r of [17.5, radius - 0.35]) {
+    for (const r of [18.5, radius - 0.35]) {
       const band = new THREE.RingGeometry(r - 0.35, r, 64, 1);
       band.rotateX(-Math.PI / 2);
       batch.add(band, M.graniteDark, V(x, top + 0.09, z));
     }
-    // sunken ring steps (each ring: tread annulus + vertical riser)
+
+    // 7 concentric stepped granite & wood amphitheater seating tiers descending to the sunken stage
+    const stageFloorY = top - rings.length * ringStep;
     for (let i = rings.length - 1; i >= 0; i--) {
       const level = top - (rings.length - i) * ringStep;
       const inner = i > 0 ? rings[i - 1] : 0;
       const tread = inner > 0 ? new THREE.RingGeometry(inner, rings[i], 64, 1) : new THREE.CircleGeometry(rings[i], 64);
       tread.rotateX(-Math.PI / 2);
-      batch.add(tread, i % 2 === 0 ? M.pavingWarm : M.paving, V(x, level + 0.08, z));
-      const riser = new THREE.CylinderGeometry(rings[i], rings[i], ringStep + 0.04, 64, 1, true);
-      batch.add(riser, M.granite, V(x, level + ringStep / 2 + 0.06, z));
-      // snow line on each step nosing
+      batch.add(tread, i === 0 ? M.pavingWarm : i % 2 === 0 ? M.granite : M.paving, V(x, level + 0.08, z));
+      const riser = new THREE.CylinderGeometry(rings[i], rings[i], ringStep + 0.06, 64, 1, true);
+      batch.add(riser, M.graniteDark, V(x, level + ringStep / 2 + 0.06, z));
+      // Warm timber amphitheater bench strip on each seating tier (i >= 1)
+      if (i >= 1) {
+        const seatStrip = new THREE.RingGeometry(rings[i] - 0.65, rings[i] - 0.14, 64, 1);
+        seatStrip.rotateX(-Math.PI / 2);
+        batch.add(seatStrip, benchWoodMat, V(x, level + 0.105, z));
+      }
+      // Subtle winter snow frost line on each step nosing
       const nose = new THREE.RingGeometry(rings[i] - 0.12, rings[i], 64, 1);
       nose.rotateX(-Math.PI / 2);
       batch.add(nose, M.snow, V(x, level + ringStep + 0.09, z));
     }
 
-    // Continuous perimeter granite curb + retaining wall (deeply rooted) + parapet railing
-    const stairAngles = STAIR_FLIGHTS.filter((f) => f.toPlaza).map((f) => ({
-      ang: Math.atan2(f.bz - z, f.bx - x),
-      half: Math.atan2(f.width / 2 + 0.8, radius),
-    }));
+    // Raised wooden performance stage in the sunken amphitheater center + overhead steel truss & lights
+    const stageH = 0.55;
+    const stageY = stageFloorY + 0.08 + stageH;
+    batch.add(new THREE.CylinderGeometry(4.8, 5.1, stageH, 32), stageWoodMat, V(x, stageFloorY + 0.08 + stageH * 0.5, z));
+    batch.add(new THREE.CylinderGeometry(5.15, 5.15, 0.1, 32), M.graniteDark, V(x, stageFloorY + 0.13, z));
+    extraSurfaces.push({
+      type: 'box',
+      minX: x - 4.8,
+      maxX: x + 4.8,
+      minZ: z - 4.8,
+      maxZ: z + 4.8,
+      topY: stageY,
+    });
+    // Overhead stage lighting truss arch & spotlights (iconic outdoor amphitheater silhouette)
+    for (const side of [-1, 1]) {
+      batch.add(new THREE.BoxGeometry(0.28, 5.6, 0.28), M.rail, V(x + side * 4.4, stageY + 2.8, z - 2.2));
+    }
+    batch.add(new THREE.BoxGeometry(9.2, 0.34, 0.34), M.rail, V(x, stageY + 5.5, z - 2.2));
+    for (let li = -3; li <= 3; li++) {
+      batch.add(new THREE.BoxGeometry(0.32, 0.22, 0.28), stageLightMat, V(x + li * 1.25, stageY + 5.2, z - 2.0));
+    }
+    const amphSign = signMesh(7.6, 1.15, signTexture('광운대 노천극장', 'KWANGWOON SQUARE · OUTDOOR AMPHITHEATER', { bg: '#1e293b', accent: '#fbbf24' }));
+    amphSign.position.set(x, stageY + 6.3, z - 2.2);
+    worldGroup.add(amphSign);
+
+    // 4 cardinal radial stair aisles cutting cleanly through the amphitheater tiers (walkable ramps!)
+    for (const a of [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2]) {
+      const ux = Math.cos(a);
+      const uz = Math.sin(a);
+      const rIn = rings[0];
+      const rOut = rings[rings.length - 1];
+      extraSurfaces.push({
+        type: 'ramp',
+        ax: x + ux * rIn,
+        az: z + uz * rIn,
+        bx: x + ux * rOut,
+        bz: z + uz * rOut,
+        width: 3.4,
+        hA: stageFloorY + 0.08,
+        hB: top + 0.08,
+      });
+    }
+
+    // Continuous perimeter granite curb + retaining wall (deeply rooted) + parapet railing (open at ALL 4 stairs!)
+    const stairAngles = STAIR_FLIGHTS.filter((f) => f.toPlaza || f.fromPlaza).map((f) => {
+      const px = f.toPlaza ? f.bx : f.ax;
+      const pz = f.toPlaza ? f.bz : f.az;
+      return {
+        ang: Math.atan2(pz - z, px - x),
+        half: Math.atan2(f.width / 2 + 1.0, radius),
+      };
+    });
     const segs = 96;
     for (let k = 0; k < segs; k++) {
       const a0 = (k / segs) * Math.PI * 2;

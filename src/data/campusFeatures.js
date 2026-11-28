@@ -14,19 +14,24 @@
 export const PLAZA = {
   x: -5,
   z: 22,
-  radius: 21, // flat paved top
+  radius: 21, // outer paved promenade around 노천극장 (Kwangwoon Square Amphitheater)
   blend: 2.5, // edge transition; where natural ground is far lower this becomes a retaining wall
-  lift: 0.35, // above natural ground at the centre
-  rings: [6, 10, 14], // sunken circle: inside 6m is lowest, each ring one step up
-  ringStep: 0.3,
+  lift: 0.35, // above natural ground at the rim
+  // 7 stepped amphitheater seating tiers descending into the central sunken stage (r = 7.5m)
+  rings: [7.5, 9.1, 10.7, 12.3, 13.9, 15.5, 17.1],
+  ringStep: 0.36,
 };
 
-// Grand staircases: crisp architectural proportions in open corridors with zero building overlap
+// Grand campus staircases aligned with real Kwangwoon campus corridors (all 4 cardinal approaches of 광운스퀘어/노천극장)
 export const STAIRS = [
-  // West approach from 광운로 corridor between 80주년기념관 and 복지관 up to the plaza rim
-  { id: 'plaza-west', a: [-29, 3], b: [-21, 10], width: 8.5, toPlaza: true },
-  // Library approach steps from 80주년기념관 forecourt up to the north rim of the plaza
-  { id: 'library-front', a: [-8, -5], b: [-7, 2], width: 8.5, toPlaza: true, down: true },
+  // West: straight from 정문 / 복지관 open piloti breezeway up to 노천극장/광운스퀘어 west rim
+  { id: 'bokji-to-plaza', a: [-39, 28], b: [-26, 24], width: 9.0, toPlaza: true },
+  // North: 80주년 기념관 south forecourt up to 노천극장/광운스퀘어 north rim
+  { id: 'library-to-plaza', a: [-12, -9], b: [-9, 1], width: 8.5, toPlaza: true },
+  // East: 광운스퀘어 east rim climbing up to 비마관 plaza (+4.9m elevation climb!)
+  { id: 'plaza-to-bima', a: [16, 19], b: [42, 19], width: 9.0, fromPlaza: true },
+  // South: 광운스퀘어 south rim down toward 옥의관 / 다산재 corridor
+  { id: 'plaza-south', a: [-3, 43], b: [-1, 52], width: 8.5, fromPlaza: true },
 ];
 
 // Raised planter terraces (cover + walls), stepping down to the south-east of the plaza
