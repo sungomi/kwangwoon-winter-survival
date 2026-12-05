@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { getTerrainHeight, getNaturalHeight, PLAZA_LEVEL, STAIR_FLIGHTS, terrainPatchPositions } from './terrain.js';
 import { placeGates } from './gates.js';
-import { PLAZA, TERRACES, LIBRARY_LAWN, LIBRARY, ENTRANCES } from '../data/campusFeatures.js';
+import { PLAZA, AMPHITHEATER, TERRACES, LIBRARY_LAWN, LIBRARY, ENTRANCES } from '../data/campusFeatures.js';
 
 /**
  * Builds the hand-traced campus landscape: round stepped plaza, staircases, terraced planters,
@@ -135,72 +135,63 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     return geo;
   }
 
-  /* ------------------------------ 노천극장 · 광운스퀘어 (Stepped Outdoor Amphitheater) ------------------------------ */
+  /* ------------------------------ 광운스퀘어 · 프리즘 파크 (Prism Park Central Sunken Plaza) ------------------------------ */
   {
     const { x, z, radius, rings, ringStep } = PLAZA;
     const top = PLAZA_LEVEL;
-    const stageWoodMat = new THREE.MeshLambertMaterial({ color: '#7c5233' });
-    const benchWoodMat = new THREE.MeshLambertMaterial({ color: '#8f623d' });
-    const stageLightMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const benchWoodMat = new THREE.MeshLambertMaterial({ color: '#9c6b3f' });
+    const prismLineMat = new THREE.MeshLambertMaterial({ color: '#64748b', polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    const bollardGlowMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
 
-    // Outer paved promenade annulus around the amphitheater rim
+    // Outer paved granite promenade annulus around 광운스퀘어
     const outer = new THREE.RingGeometry(rings[rings.length - 1], radius + 0.2, 64, 1);
     outer.rotateX(-Math.PI / 2);
     batch.add(outer, M.paving, V(x, top + 0.08, z));
-    for (const r of [18.5, radius - 0.35]) {
+    for (const r of [18.8, radius - 0.35]) {
       const band = new THREE.RingGeometry(r - 0.35, r, 64, 1);
       band.rotateX(-Math.PI / 2);
       batch.add(band, M.graniteDark, V(x, top + 0.09, z));
     }
 
-    // 7 concentric stepped granite & wood amphitheater seating tiers descending to the sunken stage
-    const stageFloorY = top - rings.length * ringStep;
+    // 4 sleek concentric sunken granite steps with warm timber seating benches (Prism Park style)
+    const centerFloorY = top - rings.length * ringStep;
     for (let i = rings.length - 1; i >= 0; i--) {
       const level = top - (rings.length - i) * ringStep;
       const inner = i > 0 ? rings[i - 1] : 0;
       const tread = inner > 0 ? new THREE.RingGeometry(inner, rings[i], 64, 1) : new THREE.CircleGeometry(rings[i], 64);
       tread.rotateX(-Math.PI / 2);
-      batch.add(tread, i === 0 ? M.pavingWarm : i % 2 === 0 ? M.granite : M.paving, V(x, level + 0.08, z));
+      batch.add(tread, i === 0 ? M.pavingWarm : i % 2 === 0 ? M.paving : M.granite, V(x, level + 0.08, z));
       const riser = new THREE.CylinderGeometry(rings[i], rings[i], ringStep + 0.06, 64, 1, true);
       batch.add(riser, M.graniteDark, V(x, level + ringStep / 2 + 0.06, z));
-      // Warm timber amphitheater bench strip on each seating tier (i >= 1)
       if (i >= 1) {
-        const seatStrip = new THREE.RingGeometry(rings[i] - 0.65, rings[i] - 0.14, 64, 1);
+        const seatStrip = new THREE.RingGeometry(rings[i] - 0.72, rings[i] - 0.16, 64, 1);
         seatStrip.rotateX(-Math.PI / 2);
         batch.add(seatStrip, benchWoodMat, V(x, level + 0.105, z));
       }
-      // Subtle winter snow frost line on each step nosing
       const nose = new THREE.RingGeometry(rings[i] - 0.12, rings[i], 64, 1);
       nose.rotateX(-Math.PI / 2);
       batch.add(nose, M.snow, V(x, level + ringStep + 0.09, z));
     }
 
-    // Raised wooden performance stage in the sunken amphitheater center + overhead steel truss & lights
-    const stageH = 0.55;
-    const stageY = stageFloorY + 0.08 + stageH;
-    batch.add(new THREE.CylinderGeometry(4.8, 5.1, stageH, 32), stageWoodMat, V(x, stageFloorY + 0.08 + stageH * 0.5, z));
-    batch.add(new THREE.CylinderGeometry(5.15, 5.15, 0.1, 32), M.graniteDark, V(x, stageFloorY + 0.13, z));
-    extraSurfaces.push({
-      type: 'box',
-      minX: x - 4.8,
-      maxX: x + 4.8,
-      minZ: z - 4.8,
-      maxZ: z + 4.8,
-      topY: stageY,
-    });
-    // Overhead stage lighting truss arch & spotlights (iconic outdoor amphitheater silhouette)
-    for (const side of [-1, 1]) {
-      batch.add(new THREE.BoxGeometry(0.28, 5.6, 0.28), M.rail, V(x + side * 4.4, stageY + 2.8, z - 2.2));
+    // Prism Park geometric radiating light-ray paving bands across the central sunken floor
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI;
+      batch.add(new THREE.BoxGeometry(rings[0] * 1.92, 0.03, 0.35), prismLineMat, V(x, centerFloorY + 0.1, z), a);
     }
-    batch.add(new THREE.BoxGeometry(9.2, 0.34, 0.34), M.rail, V(x, stageY + 5.5, z - 2.2));
-    for (let li = -3; li <= 3; li++) {
-      batch.add(new THREE.BoxGeometry(0.32, 0.22, 0.28), stageLightMat, V(x + li * 1.25, stageY + 5.2, z - 2.0));
+    // Central circular granite emblem medallion
+    const med = new THREE.CircleGeometry(2.6, 32);
+    med.rotateX(-Math.PI / 2);
+    batch.add(med, M.graniteDark, V(x, centerFloorY + 0.11, z));
+    // Illuminated modern plaza bollards ringing the sunken circle
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+      const bx = x + Math.cos(a) * (rings[rings.length - 1] + 0.9);
+      const bz = z + Math.sin(a) * (rings[rings.length - 1] + 0.9);
+      batch.add(new THREE.CylinderGeometry(0.14, 0.16, 0.95, 10), M.rail, V(bx, top + 0.55, bz));
+      batch.add(new THREE.CylinderGeometry(0.145, 0.145, 0.12, 10), bollardGlowMat, V(bx, top + 0.92, bz));
     }
-    const amphSign = signMesh(7.6, 1.15, signTexture('광운대 노천극장', 'KWANGWOON SQUARE · OUTDOOR AMPHITHEATER', { bg: '#1e293b', accent: '#fbbf24' }));
-    amphSign.position.set(x, stageY + 6.3, z - 2.2);
-    worldGroup.add(amphSign);
 
-    // 4 cardinal radial stair aisles cutting cleanly through the amphitheater tiers (walkable ramps!)
+    // 4 cardinal radial stair aisles cutting cleanly through the sunken steps (walkable ramps!)
     for (const a of [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2]) {
       const ux = Math.cos(a);
       const uz = Math.sin(a);
@@ -212,13 +203,13 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
         az: z + uz * rIn,
         bx: x + ux * rOut,
         bz: z + uz * rOut,
-        width: 3.4,
-        hA: stageFloorY + 0.08,
+        width: 3.6,
+        hA: centerFloorY + 0.08,
         hB: top + 0.08,
       });
     }
 
-    // Continuous perimeter granite curb + retaining wall (deeply rooted) + parapet railing (open at ALL 4 stairs!)
+    // Continuous perimeter granite curb + retaining wall (deeply rooted) + parapet railing (open at ALL stairs!)
     const stairAngles = STAIR_FLIGHTS.filter((f) => f.toPlaza || f.fromPlaza).map((f) => {
       const px = f.toPlaza ? f.bx : f.ax;
       const pz = f.toPlaza ? f.bz : f.az;
@@ -765,10 +756,138 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     const kx = -28, kz = 16;
     const ky = getTerrainHeight(kx, kz);
     batch.add(new THREE.BoxGeometry(2.4, 2.2, 0.25), M.frame, V(kx, ky + 1.3, kz), 0.35);
-    const mapSign = signMesh(2.1, 1.4, signTexture('광운대학교 캠퍼스맵', '화도관 · 80주년기념관 · 노천극장 · 비마관', { bg: '#1e3a5f', accent: '#38bdf8' }));
+    const mapSign = signMesh(2.1, 1.4, signTexture('광운대학교 캠퍼스맵', '화도관 · 80주년기념관 · 광운스퀘어 · 노천극장', { bg: '#1e3a5f', accent: '#38bdf8' }));
     mapSign.position.set(kx + Math.sin(0.35) * 0.16, ky + 1.45, kz + Math.cos(0.35) * 0.16);
     mapSign.rotation.y = 0.35;
     worldGroup.add(mapSign);
+
+    // ---- Prism Park 지하 도서관·멀티미디어파크 채광 천창 (Glowing Glass Skylight Cubes on Central Lawn!) ----
+    const skylightGlow = new THREE.MeshBasicMaterial({ color: '#fef9c3' });
+    const skylightSpots = [
+      [18, -36, 5.2, 3.4, 0.1],
+      [42, -32, 4.8, 3.2, -0.08],
+      [24, -52, 5.0, 3.2, 0.05],
+    ];
+    for (const [sx, sz, sw, sd, srot] of skylightSpots) {
+      const sy = getTerrainHeight(sx, sz);
+      batch.add(new THREE.BoxGeometry(sw + 0.5, 0.85, sd + 0.5), M.graniteDark, V(sx, sy + 0.35, sz), srot);
+      batch.add(new THREE.BoxGeometry(sw, 0.65, sd), M.frame, V(sx, sy + 1.05, sz), srot);
+      batch.add(new THREE.BoxGeometry(sw - 0.3, 0.22, sd - 0.3), skylightGlow, V(sx, sy + 1.25, sz), srot);
+      batch.add(new THREE.BoxGeometry(sw - 0.2, 0.08, sd - 0.2), M.glass, V(sx, sy + 1.42, sz), srot);
+      extraCovers.push({
+        x: sx, z: sz, minY: sy, topY: sy + 1.45,
+        minX: sx - sw * 0.52, maxX: sx + sw * 0.52, minZ: sz - sd * 0.52, maxZ: sz + sd * 0.52,
+      });
+    }
+  }
+
+  /* ------------------------------ 광운대학교 노천극장 (Real Semicircular Outdoor Amphitheater behind 새빛관 / beside 비마관) ------------------------------ */
+  {
+    const { x, z, innerR, tiers, tierDepth, tierRise, startAng, endAng } = AMPHITHEATER;
+    const baseCourtY = getTerrainHeight(x, z);
+    const amphWoodMat = new THREE.MeshLambertMaterial({ color: '#8f623d' });
+    const amphFloodMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const goalNetMat = new THREE.MeshLambertMaterial({ color: '#e2e8f0' });
+    const hoopBoardMat = new THREE.MeshLambertMaterial({ color: '#f8fafc' });
+    const hoopRimMat = new THREE.MeshLambertMaterial({ color: '#ea580c' });
+
+    // 1) Semicircular 7-tier stepped granite & timber amphitheater stands wrapping the court
+    const arcSegs = 28;
+    const totalArc = endAng - startAng;
+    for (let tIdx = 0; tIdx < tiers; tIdx++) {
+      const rMid = innerR + (tIdx + 0.5) * tierDepth;
+      const tierTopY = baseCourtY + (tIdx + 1) * tierRise;
+      const tierBottomY = baseCourtY - 2.5;
+      const tierH = Math.max(0.5, tierTopY - tierBottomY);
+      for (let s = 0; s < arcSegs; s++) {
+        const a0 = startAng + (s / arcSegs) * totalArc;
+        const a1 = startAng + ((s + 1) / arcSegs) * totalArc;
+        const am = (a0 + a1) * 0.5;
+        const segLen = rMid * (totalArc / arcSegs) + 0.14;
+        const sx = x + Math.cos(am) * rMid;
+        const sz = z + Math.sin(am) * rMid;
+        // Solid granite stand tier
+        batch.add(new THREE.BoxGeometry(tierDepth + 0.12, tierH, segLen), M.granite, V(sx, tierBottomY + tierH * 0.5, sz), -am);
+        // Warm timber bench seating plank on top of each tier
+        batch.add(new THREE.BoxGeometry(tierDepth * 0.62, 0.08, segLen * 0.94), amphWoodMat, V(sx, tierTopY + 0.04, sz), -am);
+        // Snow frost edge on the back of each tier
+        batch.add(new THREE.BoxGeometry(0.18, 0.05, segLen * 0.95), M.snow, V(sx + Math.cos(am) * (tierDepth * 0.4), tierTopY + 0.025, sz + Math.sin(am) * (tierDepth * 0.4)), -am);
+      }
+    }
+
+    // 2) Top semicircular retaining wall & dark safety railing behind the highest tier
+    const outerR = innerR + tiers * tierDepth + 0.4;
+    const topStandY = baseCourtY + tiers * tierRise;
+    for (let s = 0; s < arcSegs; s++) {
+      const a0 = startAng + (s / arcSegs) * totalArc;
+      const a1 = startAng + ((s + 1) / arcSegs) * totalArc;
+      const am = (a0 + a1) * 0.5;
+      const segLen = outerR * (totalArc / arcSegs) + 0.12;
+      const rx = x + Math.cos(am) * outerR;
+      const rz = z + Math.sin(am) * outerR;
+      batch.add(new THREE.BoxGeometry(0.55, 0.55, segLen), M.graniteDark, V(rx, topStandY + 0.27, rz), -am);
+      batch.add(new THREE.BoxGeometry(0.08, 0.08, segLen), M.rail, V(rx, topStandY + 1.15, rz), -am);
+      if (s % 2 === 0) batch.add(new THREE.BoxGeometry(0.08, 0.68, 0.08), M.rail, V(rx, topStandY + 0.82, rz));
+    }
+
+    // 3) 3 walkable radial stair aisles climbing up through the semicircular stands!
+    for (const frac of [0.18, 0.5, 0.82]) {
+      const a = startAng + totalArc * frac;
+      const ux = Math.cos(a);
+      const uz = Math.sin(a);
+      extraSurfaces.push({
+        type: 'ramp',
+        ax: x + ux * (innerR - 0.5),
+        az: z + uz * (innerR - 0.5),
+        bx: x + ux * (outerR - 0.3),
+        bz: z + uz * (outerR - 0.3),
+        width: 3.2,
+        hA: baseCourtY + 0.05,
+        hB: topStandY + 0.05,
+      });
+    }
+
+    // 4) Amphitheater festival stage deck & lighting truss on the west edge (x = 91, z = -52) facing the stands!
+    const stX = x - innerR + 1.5;
+    const stZ = z;
+    const stY = baseCourtY + 0.65;
+    batch.add(new THREE.BoxGeometry(6.5, 1.2, 13.5), M.graniteDark, V(stX, baseCourtY + 0.05, stZ));
+    batch.add(new THREE.BoxGeometry(6.2, 0.14, 13.2), amphWoodMat, V(stX, stY + 0.02, stZ));
+    extraSurfaces.push({
+      type: 'box',
+      minX: stX - 3.2, maxX: stX + 3.2, minZ: stZ - 6.7, maxZ: stZ + 6.7,
+      topY: stY + 0.08,
+    });
+    // Twin tall stage lighting towers + overhead truss + warm floodlights + sign
+    for (const s of [-1, 1]) {
+      batch.add(new THREE.BoxGeometry(0.32, 6.2, 0.32), M.rail, V(stX - 2.4, stY + 3.1, stZ + s * 5.8));
+    }
+    batch.add(new THREE.BoxGeometry(0.36, 0.36, 12.2), M.rail, V(stX - 2.4, stY + 6.1, stZ));
+    for (let li = -4; li <= 4; li++) {
+      batch.add(new THREE.BoxGeometry(0.28, 0.24, 0.32), amphFloodMat, V(stX - 2.2, stY + 5.8, stZ + li * 1.3));
+    }
+    const amphSign = signMesh(9.2, 1.35, signTexture('광운대 노천극장', 'KWANGWOON OUTDOOR AMPHITHEATER', { bg: '#1e293b', fg: '#ffffff', subFg: '#fde68a', accent: '#fbbf24' }));
+    amphSign.position.set(stX - 2.15, stY + 6.95, stZ);
+    amphSign.rotation.y = Math.PI / 2;
+    worldGroup.add(amphSign);
+
+    // 5) Real multi-use court fixtures on the 노천극장 flat floor: 2 basketball hoops + 2 futsal goals
+    for (const side of [-1, 1]) {
+      const hz = -52 + side * 12.5;
+      const hx = 121;
+      const hy = getTerrainHeight(hx, hz);
+      batch.add(new THREE.BoxGeometry(0.18, 3.4, 0.18), M.rail, V(hx, hy + 1.7, hz));
+      batch.add(new THREE.BoxGeometry(1.8, 1.15, 0.1), hoopBoardMat, V(hx, hy + 3.3, hz - side * 0.45));
+      batch.add(new THREE.TorusGeometry(0.28, 0.035, 6, 12), hoopRimMat, V(hx, hy + 2.95, hz - side * 0.78), 0, null, new THREE.Euler(Math.PI / 2, 0, 0));
+    }
+    for (const side of [-1, 1]) {
+      const gz = -55 + side * 16.5;
+      const gx = 104;
+      const gy = getTerrainHeight(gx, gz);
+      batch.add(new THREE.BoxGeometry(0.12, 2.2, 0.12), goalNetMat, V(gx - 2.2, gy + 1.1, gz));
+      batch.add(new THREE.BoxGeometry(0.12, 2.2, 0.12), goalNetMat, V(gx + 2.2, gy + 1.1, gz));
+      batch.add(new THREE.BoxGeometry(4.5, 0.12, 0.12), goalNetMat, V(gx, gy + 2.2, gz));
+    }
   }
 
   // Library lawn garden with crossing paths (on the snow mesh lattice, so it hugs the ground with no lip)

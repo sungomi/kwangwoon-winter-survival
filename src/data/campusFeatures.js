@@ -14,12 +14,26 @@
 export const PLAZA = {
   x: -5,
   z: 22,
-  radius: 21, // outer paved promenade around 노천극장 (Kwangwoon Square Amphitheater)
-  blend: 2.5, // edge transition; where natural ground is far lower this becomes a retaining wall
-  lift: 0.35, // above natural ground at the rim
-  // 7 stepped amphitheater seating tiers descending into the central sunken stage (r = 7.5m)
-  rings: [7.5, 9.1, 10.7, 12.3, 13.9, 15.5, 17.1],
-  ringStep: 0.36,
+  radius: 21, // 광운스퀘어 원형 광장 (Prism Park Central Sunken Plaza)
+  blend: 2.5,
+  lift: 0.35,
+  // 4 sleek concentric granite & timber sunken steps
+  rings: [8.0, 11.2, 14.4, 17.6],
+  ringStep: 0.3,
+};
+
+// Real Kwangwoon Univ. 노천극장 (Outdoor Amphitheater) behind 새빛관 & beside 비마관/화도관,
+// wrapping the actual OSM futsal + basketball court at [112, -52]
+export const AMPHITHEATER = {
+  x: 112,
+  z: -52,
+  innerR: 21.5,
+  tiers: 7,
+  tierDepth: 1.45,
+  tierRise: 0.44,
+  // Semicircular arc wrapping the north / east / south-east hillside (facing west toward the stage/화도관)
+  startAng: -Math.PI * 0.62,
+  endAng: Math.PI * 0.42,
 };
 
 // Grand campus staircases ONLY where real elevation drops require stairs (flat south rim stays open paved walkway!)
