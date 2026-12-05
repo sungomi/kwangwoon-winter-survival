@@ -243,13 +243,113 @@ function buildingPadHeight(x, z, natural) {
   return natural + (target - natural) * maxWeight;
 }
 
+/* ---------------------------- flat roadbed grading ---------------------------- */
+const ROAD_GRID_CELL = 24;
+const ROAD_BLEND = 4.5;
+let roadGrid = new Map();
+
+/**
+ * Registers smoothly graded, laterally flat roadbeds into the terrain heightfield so roads
+ * NEVER tilt sideways or have bumpy DEM ripples across their width.
+ */
+export function registerRoadBeds(roads) {
+  roadGrid = new Map();
+  for (const r of roads || []) {
+    const pts = r.points;
+    if (!pts || pts.length < 2) continue;
+    const width = r.width || 6.5;
+    if (width < 5.5) continue; // footpaths follow natural slope
+    const halfW = width * 0.5 + 1.0;
+
+    // Sample natural elevation along polyline vertices and smooth out bumps (4-pass Laplacian smoothing)
+    let ys = pts.map(([x, z]) => getNaturalHeight(x, z));
+    for (let pass = 0; pass < 4; pass++) {
+      const next = [...ys];
+      for (let i = 1; i < ys.length - 1; i++) {
+        next[i] = ys[i - 1] * 0.25 + ys[i] * 0.5 + ys[i + 1] * 0.25;
+      }
+      ys = next;
+    }
+    // Keep wide avenues (광운로 등) extra level by pulling gently toward their local segment median
+    if (width >= 11 && ys.length >= 3) {
+      const avg = ys.reduce((a, b) => a + b, 0) / ys.length;
+      ys = ys.map((y) => y * 0.45 + avg * 0.55);
+    }
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const l2 = dx * dx + dz * dz;
+      if (l2 < 0.25) continue;
+      const margin = halfW + ROAD_BLEND;
+      const seg = {
+        x1, z1, x2, z2, dx, dz, l2,
+        y1: ys[i], y2: ys[i + 1],
+        halfW,
+        margin,
+        minX: Math.min(x1, x2) - margin,
+        maxX: Math.max(x1, x2) + margin,
+        minZ: Math.min(z1, z2) - margin,
+        maxZ: Math.max(z1, z2) + margin,
+      };
+      const gx0 = Math.floor(seg.minX / ROAD_GRID_CELL);
+      const gx1 = Math.floor(seg.maxX / ROAD_GRID_CELL);
+      const gz0 = Math.floor(seg.minZ / ROAD_GRID_CELL);
+      const gz1 = Math.floor(seg.maxZ / ROAD_GRID_CELL);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const key = `${gx},${gz}`;
+          let list = roadGrid.get(key);
+          if (!list) {
+            list = [];
+            roadGrid.set(key, list);
+          }
+          list.push(seg);
+        }
+      }
+    }
+  }
+}
+
+function roadBedHeight(x, z, baseH) {
+  if (roadGrid.size === 0) return baseH;
+  const key = `${Math.floor(x / ROAD_GRID_CELL)},${Math.floor(z / ROAD_GRID_CELL)}`;
+  const list = roadGrid.get(key);
+  if (!list) return baseH;
+
+  let wSum = 0;
+  let hSum = 0;
+  let maxW = 0;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+    let t = ((x - s.x1) * s.dx + (z - s.z1) * s.dz) / s.l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = s.x1 + s.dx * t;
+    const pz = s.z1 + s.dz * t;
+    const d = Math.hypot(x - px, z - pz);
+    if (d >= s.margin) continue;
+    const w = d <= s.halfW ? 1 : 1 - smooth01((d - s.halfW) / ROAD_BLEND);
+    const ry = s.y1 + (s.y2 - s.y1) * t;
+    wSum += w;
+    hSum += w * ry;
+    if (w > maxW) maxW = w;
+  }
+  if (wSum === 0) return baseH;
+  const target = hSum / wSum;
+  return baseH + (target - baseH) * maxW;
+}
+
 export function getTerrainHeight(x, z) {
   const natural = getNaturalHeight(x, z);
   const s = stairHeight(x, z, false);
   if (s !== null) return s;
   const p = plazaHeight(x, z, natural);
   if (p !== null) return p;
-  return buildingPadHeight(x, z, natural);
+  const withPad = buildingPadHeight(x, z, natural);
+  return roadBedHeight(x, z, withPad);
 }
 
 /** Height used for rendering the snowy ground mesh (depresses slightly under built 3D stairs/plaza to eliminate z-fighting spikes). */
@@ -259,7 +359,8 @@ export function getTerrainMeshHeight(x, z) {
   if (s !== null) return s;
   const p = plazaHeight(x, z, natural);
   if (p !== null) return p - 0.06;
-  return buildingPadHeight(x, z, natural);
+  const withPad = buildingPadHeight(x, z, natural);
+  return roadBedHeight(x, z, withPad);
 }
 
 /* Snow ground mesh layout (PlaneGeometry(SIZE, SIZE, SEGMENTS, SEGMENTS) rotated flat) */

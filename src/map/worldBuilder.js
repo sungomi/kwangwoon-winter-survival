@@ -5,6 +5,7 @@ import {
   getTerrainMeshHeight,
   getFootprintMinHeight,
   registerBuildingPads,
+  registerRoadBeds,
   terrainPatchPositions,
   TERRAIN_MESH_SIZE,
   TERRAIN_MESH_SEGMENTS,
@@ -165,8 +166,9 @@ function computePolygonBounds(polygon) {
 }
 
 export function buildCampusWorld(scene, mapData, labelsLayer) {
-  // Grade level building pads into the terrain heightfield BEFORE building any geometry
+  // Grade level building pads & flat roadbeds into the terrain heightfield BEFORE building any geometry
   registerBuildingPads(mapData.buildings);
+  registerRoadBeds(mapData.roads);
 
   const worldGroup = new THREE.Group();
   scene.add(worldGroup);
@@ -203,11 +205,14 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     flatBatch.add(geo, grassMat, ORIGIN);
   }
 
-  // Winter roads hugging the hill terrain (3m subdivision + joint caps + castShadow:false -> zero banding)
+  // Level asphalt roads (flat cross-section, zero sideways tilt) + curbs & lane dashes on wide avenues
   const roadMat = new THREE.MeshLambertMaterial({ color: '#394350', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const laneMarkMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0', polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const curbMat = new THREE.MeshLambertMaterial({ color: '#b4b8be' });
   for (const road of mapData.roads || []) {
     const pts = road.points;
     const halfW = road.width * 0.5;
+    const isMajor = road.width >= 10;
     for (let i = 0; i < pts.length - 1; i++) {
       const [x1, z1] = pts[i];
       const [x2, z2] = pts[i + 1];
@@ -216,7 +221,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       const len = Math.hypot(dx, dz);
       if (len < 0.5) continue;
 
-      const subSteps = Math.max(1, Math.ceil(len / 3));
+      const subSteps = Math.max(1, Math.ceil(len / 3.5));
       const nx = (-dz / len) * halfW;
       const nz = (dx / len) * halfW;
       const verts = [];
@@ -230,9 +235,10 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
         const lz = cz + nz;
         const rx = cx - nx;
         const rz = cz - nz;
-        const cy = getTerrainHeight(cx, cz);
-        verts.push(lx, Math.max(getTerrainHeight(lx, lz), cy - 0.1) + 0.22, lz);
-        verts.push(rx, Math.max(getTerrainHeight(rx, rz), cy - 0.1) + 0.22, rz);
+        // Flat cross-section: both road edges share exact centerline height (zero lateral tilt!)
+        const cy = getTerrainHeight(cx, cz) + 0.14;
+        verts.push(lx, cy, lz);
+        verts.push(rx, cy, rz);
         if (s < subSteps) {
           const base = s * 2;
           indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
@@ -245,18 +251,36 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       geo.computeVertexNormals();
       flatBatch.add(geo, roadMat, ORIGIN);
 
-      // Terrain-conforming circular joint cap at polyline bends (zero protruding discs on slopes)
+      // Dashed white center lane markings & raised granite sidewalks on major avenues (광운로 등)
+      if (isMajor && len >= 3) {
+        const ang = Math.atan2(dz, dx);
+        const dashCount = Math.floor(len / 6.5);
+        for (let d = 0; d < dashCount; d++) {
+          const t = (d + 0.5) / dashCount;
+          const mx = x1 + dx * t;
+          const mz = z1 + dz * t;
+          const my = getTerrainHeight(mx, mz) + 0.17;
+          flatBatch.add(new THREE.BoxGeometry(2.8, 0.02, 0.18), laneMarkMat, new THREE.Vector3(mx, my, mz), -ang);
+        }
+        const ux = -dz / len;
+        const uz = dx / len;
+        for (const side of [-1, 1]) {
+          const sx1 = x1 + ux * side * (halfW + 0.65);
+          const sz1 = z1 + uz * side * (halfW + 0.65);
+          const sx2 = x2 + ux * side * (halfW + 0.65);
+          const sz2 = z2 + uz * side * (halfW + 0.65);
+          const y1 = getTerrainHeight(x1, z1) + 0.14;
+          const y2 = getTerrainHeight(x2, z2) + 0.14;
+          const curbGeo = buildSlopedPrismGeo(sx1, sz1, y1 - 0.35, y1 + 0.16, sx2, sz2, y2 - 0.35, y2 + 0.16, 1.3);
+          if (curbGeo) batch.add(curbGeo, curbMat, ORIGIN);
+        }
+      }
+
+      // Level circular joint cap at polyline bends
       if (i > 0) {
         const cap = new THREE.CircleGeometry(halfW, 10);
         cap.rotateX(-Math.PI / 2);
-        const capPos = cap.attributes.position;
-        for (let ci = 0; ci < capPos.count; ci++) {
-          const vx = x1 + capPos.getX(ci);
-          const vz = z1 + capPos.getZ(ci);
-          capPos.setXYZ(ci, vx, getTerrainHeight(vx, vz) + 0.22, vz);
-        }
-        cap.computeVertexNormals();
-        flatBatch.add(cap, roadMat, ORIGIN);
+        flatBatch.add(cap, roadMat, new THREE.Vector3(x1, getTerrainHeight(x1, z1) + 0.14, z1));
       }
     }
   }

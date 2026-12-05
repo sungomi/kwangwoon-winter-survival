@@ -736,80 +736,131 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     }
   }
 
-  /* ------------------------------ gates (Roadview-accurate classical granite portal) ------------------------------ */
+  /* ------------------------------ gates (Roadview-accurate modern open Kwangwoon 정문 & 후문) ------------------------------ */
   const gateCreamStone = new THREE.MeshLambertMaterial({ color: '#d4cfc4' });
+  const gateBurgundy = new THREE.MeshLambertMaterial({ color: '#6b1d2b' });
+  const gateDarkMetal = new THREE.MeshLambertMaterial({ color: '#242b33' });
+  const crosswalkMat = new THREE.MeshBasicMaterial({ color: '#f1f5f9', polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const barrierYellow = new THREE.MeshLambertMaterial({ color: '#facc15' });
+  const warmGlowMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+
   for (const g of placeGates(outlines)) {
     const ang = g.ang;
     const ux = Math.cos(ang);
     const uz = Math.sin(ang);
     const gy = getTerrainHeight(g.x, g.z);
     const isMain = g.id === 'main';
-
-    // Paved granite entry road extending cleanly through the gate into campus (no raw snow dead-end)
-    const nx = -uz;
-    const nz = ux;
-    for (let s = -2; s <= 4; s++) {
-      const rx = g.x + nx * s * 3.0;
-      const rz = g.z + nz * s * 3.0;
-      const ry = getTerrainHeight(rx, rz);
-      batch.add(new THREE.BoxGeometry(g.width + 2.4, 0.24, 3.2), M.paving, V(rx, ry + 0.08, rz), -ang);
+    // Outward/inward normal perpendicular to gate line
+    let nx = -uz;
+    let nz = ux;
+    // Make (nx, nz) point INTO campus (toward PLAZA)
+    if ((PLAZA.x - g.x) * nx + (PLAZA.z - g.z) * nz < 0) {
+      nx = -nx;
+      nz = -nz;
     }
 
-    for (const side of [-1, 1]) {
-      const px = g.x + ux * side * (g.width / 2 + 1.0);
-      const pz = g.z + uz * side * (g.width / 2 + 1.0);
-      const py = getTerrainHeight(px, pz);
-      if (isMain) {
-        // Paired cylindrical light-grey granite columns on a deeply rooted stone plinth (Kakao Roadview 정문)
-        batch.add(new THREE.BoxGeometry(2.5, 2.8, 2.3), M.graniteDark, V(px, py - 0.45, pz), -ang);
-        for (const colOff of [-0.55, 0.55]) {
-          batch.add(
-            new THREE.CylinderGeometry(0.42, 0.48, 5.2, 14),
-            gateCreamStone,
-            V(px + ux * colOff, py + 3.55, pz + uz * colOff)
-          );
+    if (isMain) {
+      // ---- Real Kwangwoon Univ. Open Modern 정문 Entrance Plaza (no fake Greek temple arch!) ----
+      // 1) Level paved granite entrance plaza & warm brick-trimmed pedestrian apron
+      batch.add(new THREE.BoxGeometry(g.width + 10.0, 0.3, 18.0), M.paving, V(g.x + nx * 3.5, gy + 0.04, g.z + nz * 3.5), -ang);
+      batch.add(new THREE.BoxGeometry(g.width + 10.0, 0.34, 1.8), M.pavingWarm, V(g.x - nx * 4.5, gy + 0.05, g.z - nz * 4.5), -ang);
+
+      // 2) Crisp white zebra crosswalk (횡단보도) right across the entrance drive
+      for (let stripe = -4; stripe <= 4; stripe++) {
+        batch.add(
+          new THREE.BoxGeometry(0.65, 0.04, 2.8),
+          crosswalkMat,
+          V(g.x + ux * stripe * 1.25 - nx * 1.8, gy + 0.21, g.z + uz * stripe * 1.25 - nz * 1.8),
+          -ang
+        );
+      }
+
+      // 3) Flanking modern dark-granite & Kwangwoon-burgundy monument walls (정문 표지석/문주)
+      for (const side of [-1, 1]) {
+        const px = g.x + ux * side * (g.width * 0.5 + 3.2);
+        const pz = g.z + uz * side * (g.width * 0.5 + 3.2);
+        // Sculptural stepped granite monument wall
+        batch.add(new THREE.BoxGeometry(4.6, 2.6, 1.15), M.graniteDark, V(px, gy + 1.1, pz), -ang);
+        batch.add(new THREE.BoxGeometry(4.8, 0.24, 1.3), gateCreamStone, V(px, gy + 2.48, pz), -ang);
+        batch.add(new THREE.BoxGeometry(4.6, 0.22, 1.22), gateBurgundy, V(px, gy + 0.28, pz), -ang);
+        // Tall slender illuminated architectural pylon + warm crown light
+        const pylX = g.x + ux * side * (g.width * 0.5 + 0.95);
+        const pylZ = g.z + uz * side * (g.width * 0.5 + 0.95);
+        batch.add(new THREE.BoxGeometry(0.75, 5.4, 0.75), gateDarkMetal, V(pylX, gy + 2.7, pylZ), -ang);
+        batch.add(new THREE.BoxGeometry(0.18, 4.6, 0.8), gateBurgundy, V(pylX, gy + 2.7, pylZ), -ang);
+        batch.add(new THREE.BoxGeometry(0.78, 0.22, 0.78), warmGlowMat, V(pylX, gy + 5.48, pylZ), -ang);
+
+        // Low landscaped granite planter bed with winter evergreens behind each monument wall
+        const plX = px + nx * 2.4;
+        const plZ = pz + nz * 2.4;
+        batch.add(new THREE.BoxGeometry(4.4, 0.65, 2.2), M.granite, V(plX, gy + 0.32, plZ), -ang);
+        batch.add(new THREE.BoxGeometry(4.1, 0.1, 1.9), M.snow, V(plX, gy + 0.66, plZ), -ang);
+        for (const sOff of [-1.2, 0, 1.2]) {
+          batch.add(new THREE.SphereGeometry(0.55, 8, 6), M.shrub, V(plX + ux * sOff, gy + 0.95, plZ + uz * sOff));
+          batch.add(new THREE.SphereGeometry(0.42, 8, 6), M.snow, V(plX + ux * sOff, gy + 1.22, plZ + uz * sOff));
         }
-        batch.add(new THREE.BoxGeometry(2.6, 0.48, 2.3), M.granite, V(px, py + 6.25, pz), -ang);
-      } else {
+
+        // Granite pedestrian safety bollards along the curb edge
+        for (let bi = 0; bi < 3; bi++) {
+          const bx = g.x + ux * side * (g.width * 0.5 - 0.3) + nx * (1.2 + bi * 2.6);
+          const bz = g.z + uz * side * (g.width * 0.5 - 0.3) + nz * (1.2 + bi * 2.6);
+          batch.add(new THREE.CylinderGeometry(0.14, 0.16, 0.85, 10), gateDarkMetal, V(bx, gy + 0.45, bz));
+          batch.add(new THREE.CylinderGeometry(0.145, 0.145, 0.08, 10), warmGlowMat, V(bx, gy + 0.78, bz));
+        }
+
+        extraCovers.push({ x: px, z: pz, topY: gy + 2.6, minX: px - 2.2, maxX: px + 2.2, minZ: pz - 1.2, maxZ: pz + 1.2 });
+      }
+
+      // 4) Iconic Kwangwoon University entrance monument sign facing 광운로 (front of left & right monument walls)
+      const mainTex = signTexture('광운대학교', 'KWANGWOON UNIVERSITY · 정문', { bg: '#2b131b', fg: '#ffffff', subFg: '#fde68a', accent: '#c9a227' });
+      for (const side of [-1, 1]) {
+        const px = g.x + ux * side * (g.width * 0.5 + 3.2);
+        const pz = g.z + uz * side * (g.width * 0.5 + 3.2);
+        const sign = signMesh(4.1, 1.35, mainTex);
+        sign.position.set(px - nx * 0.62, gy + 1.4, pz - nz * 0.62);
+        sign.rotation.y = Math.atan2(-nx, -nz);
+        worldGroup.add(sign);
+      }
+
+      // 5) Compact modern glass security booth (경비실) + open parking barrier arm on the right side
+      const bx = g.x + ux * (g.width * 0.5 + 1.6) + nx * 4.8;
+      const bz = g.z + uz * (g.width * 0.5 + 1.6) + nz * 4.8;
+      batch.add(new THREE.BoxGeometry(2.6, 2.7, 2.4), gateDarkMetal, V(bx, gy + 1.35, bz), -ang);
+      batch.add(new THREE.BoxGeometry(2.45, 1.15, 2.5), M.glass, V(bx, gy + 1.75, bz), -ang);
+      batch.add(new THREE.BoxGeometry(3.2, 0.22, 3.0), gateCreamStone, V(bx, gy + 2.8, bz), -ang);
+      // Barrier gate post & raised yellow arm
+      const armX = g.x + ux * (g.width * 0.5 - 0.1) + nx * 4.8;
+      const armZ = g.z + uz * (g.width * 0.5 - 0.1) + nz * 4.8;
+      batch.add(new THREE.BoxGeometry(0.45, 1.05, 0.45), barrierYellow, V(armX, gy + 0.55, armZ), -ang);
+      batch.add(new THREE.BoxGeometry(0.08, 3.4, 0.08), barrierYellow, V(armX - ux * 0.25, gy + 2.4, armZ - uz * 0.25), -ang);
+      extraCovers.push({ x: bx, z: bz, topY: gy + 2.9, minX: bx - 1.4, maxX: bx + 1.4, minZ: bz - 1.4, maxZ: bz + 1.4 });
+    } else {
+      // ---- 후문 (Back Gate) ----
+      for (let s = -2; s <= 4; s++) {
+        const rx = g.x + nx * s * 3.0;
+        const rz = g.z + nz * s * 3.0;
+        const ry = getTerrainHeight(rx, rz);
+        batch.add(new THREE.BoxGeometry(g.width + 2.4, 0.24, 3.2), M.paving, V(rx, ry + 0.08, rz), -ang);
+      }
+      for (const side of [-1, 1]) {
+        const px = g.x + ux * side * (g.width / 2 + 1.0);
+        const pz = g.z + uz * side * (g.width / 2 + 1.0);
+        const py = getTerrainHeight(px, pz);
         batch.add(new THREE.BoxGeometry(1.7, 7.0, 1.7), M.gateStone, V(px, py + 2.1, pz), -ang);
         batch.add(new THREE.BoxGeometry(1.9, 0.3, 1.9), M.graniteDark, V(px, py + 5.75, pz), -ang);
         batch.add(new THREE.BoxGeometry(1.8, 0.12, 1.8), M.snow, V(px, py + 5.96, pz), -ang);
+        extraCovers.push({ x: px, z: pz, topY: py + 6.0, minX: px - 1.2, maxX: px + 1.2, minZ: pz - 1.2, maxZ: pz + 1.2 });
       }
-      extraCovers.push({ x: px, z: pz, topY: py + 6.0, minX: px - 1.2, maxX: px + 1.2, minZ: pz - 1.2, maxZ: pz + 1.2 });
+      const beamY = gy + 6.4;
+      batch.add(new THREE.BoxGeometry(g.width + 4.8, 1.1, 1.6), M.frame, V(g.x, beamY, g.z), -ang);
+      const tex = signTexture(g.label, g.sub, { bg: '#7a1f2b', fg: '#ffffff', subFg: '#fde68a', accent: '#fbbf24' });
+      for (const s of [1, -1]) {
+        const sign = signMesh(g.width + 2.8, 1.0, tex);
+        sign.position.set(g.x - uz * 0.84 * s, beamY, g.z + ux * 0.84 * s);
+        sign.rotation.y = -ang + (s > 0 ? 0 : Math.PI);
+        worldGroup.add(sign);
+      }
     }
-
-    // Overhead classical granite entablature + clean flat-faced triangular pediment for 정문
-    const beamH = isMain ? 1.55 : 1.1;
-    const beamY = isMain ? gy + 7.1 : gy + 6.4;
-    batch.add(new THREE.BoxGeometry(g.width + 4.8, beamH, 1.6), isMain ? gateCreamStone : M.frame, V(g.x, beamY, g.z), -ang);
-    if (isMain) {
-      const pedGeo = createPedimentGeometry(g.width + 4.8, 2.4, 1.5);
-      batch.add(pedGeo, gateCreamStone, V(g.x, beamY + beamH * 0.5, g.z), -ang);
-    }
-
-    const tex = signTexture(
-      g.label,
-      g.sub,
-      isMain
-        ? { bg: '#2b1d24', fg: '#ffffff', subFg: '#fde68a', accent: '#fbbf24' }
-        : { bg: '#7a1f2b', fg: '#ffffff', subFg: '#fde68a', accent: '#fbbf24' }
-    );
-    for (const s of [1, -1]) {
-      const sign = signMesh(g.width + 2.8, isMain ? 1.35 : 1.0, tex);
-      sign.position.set(g.x - uz * 0.84 * s, beamY, g.z + ux * 0.84 * s);
-      sign.rotation.y = -ang + (s > 0 ? 0 : Math.PI);
-      worldGroup.add(sign);
-    }
-
-    // Security booth on a solid paved granite base cleanly outside the right gate column
-    const bx = g.x + ux * (g.width / 2 + 4.8);
-    const bz = g.z + uz * (g.width / 2 + 4.8);
-    const by = getTerrainHeight(bx, bz);
-    batch.add(new THREE.BoxGeometry(3.4, 2.4, 3.4), M.paving, V(bx, by - 1.12, bz), -ang);
-    batch.add(new THREE.BoxGeometry(2.6, 2.7, 2.6), M.granite, V(bx, by + 1.35, bz), -ang);
-    batch.add(new THREE.BoxGeometry(2.4, 0.9, 2.7), M.glass, V(bx, by + 1.8, bz), -ang);
-    batch.add(new THREE.BoxGeometry(3.0, 0.25, 3.0), M.frame, V(bx, by + 2.8, bz), -ang);
-    extraCovers.push({ x: bx, z: bz, topY: by + 2.8, minX: bx - 1.4, maxX: bx + 1.4, minZ: bz - 1.4, maxZ: bz + 1.4 });
   }
 
   /* ------------------------------ building entrances (OSM) ------------------------------ */
