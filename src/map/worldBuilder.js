@@ -787,14 +787,12 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       facadeCache.set(texKey, createBuildingFacadeTexture(b.facadeType || 'ribbon', b.wallColor));
     }
 
-    // Preserve real-world roof colors (Roadview/Skyview + Korean residential waterproof roofs) with subtle winter frost tint
-    const roofKey = `${b.roofStyle || ''}_${b.roofColor || '#c8cdd2'}`;
+    // Consistent winter snow cover across ALL flat building roofs (subtle underlying roof tint through fresh snow!)
+    const roofKey = `snow_${b.roofStyle || ''}_${b.roofColor || '#c8cdd2'}`;
     if (!roofMatCache.has(roofKey)) {
       const baseRoofCol = new THREE.Color(b.roofColor || '#c8cdd2');
-      if (b.roofStyle !== 'hwado_pediment' && b.roofStyle !== 'memorial_80' && b.roofStyle !== 'rooftop_turf') {
-        baseRoofCol.lerp(new THREE.Color('#eef4fa'), 0.28);
-      }
-      roofMatCache.set(roofKey, new THREE.MeshStandardMaterial({ color: baseRoofCol, roughness: 0.88, metalness: 0.04 }));
+      baseRoofCol.lerp(new THREE.Color('#eef4fa'), 0.78);
+      roofMatCache.set(roofKey, new THREE.MeshStandardMaterial({ color: baseRoofCol, roughness: 0.92, metalness: 0.02 }));
     }
     if (!wallMatCache.has(texKey)) {
       wallMatCache.set(
@@ -955,10 +953,10 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       const pentMesh = new THREE.Mesh(pentGeo, pentMat);
       pentMesh.position.set(anchor.x, bodyHeight + pentH / 2, anchor.z);
       pentMesh.castShadow = true;
-      // Stepped dark roof cap on mechanical penthouse so it never looks like a plain grey box
+      // Stepped snowy roof cap on mechanical penthouse so every rooftop structure matches winter snow consistently
       const capMesh = new THREE.Mesh(
         new THREE.BoxGeometry(pentW + 0.4, 0.25, pentD + 0.4),
-        new THREE.MeshStandardMaterial({ color: '#5c646d', roughness: 0.85 })
+        new THREE.MeshStandardMaterial({ color: '#e6eef7', roughness: 0.92 })
       );
       capMesh.position.y = pentH / 2 + 0.12;
       pentMesh.add(capMesh);

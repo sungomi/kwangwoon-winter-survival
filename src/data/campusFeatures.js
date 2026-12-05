@@ -22,18 +22,16 @@ export const PLAZA = {
   ringStep: 0.36,
 };
 
-// Grand campus staircases aligned with real Kwangwoon campus corridors
+// Grand campus staircases ONLY where real elevation drops require stairs (flat south rim stays open paved walkway!)
 export const STAIRS = [
-  // NW: Real grand staircase between 복지관 and 80주년 기념관 climbing from 광운로 up to 광운스퀘어/노천극장!
+  // NW: Real grand staircase between 복지관 and 80주년 기념관 climbing from 광운로 up to 광운스퀘어/노천극장 (+7.9m)
   { id: 'bokji-library-stairs', a: [-48, -14], b: [-22, 6], width: 9.5, toPlaza: true },
-  // West: straight from 정문 / 복지관 open piloti breezeway up to 노천극장/광운스퀘어 west rim
+  // West: straight from 정문 / 복지관 open piloti breezeway up to 노천극장/광운스퀘어 west rim (+4.9m)
   { id: 'bokji-to-plaza', a: [-39, 28], b: [-26, 24], width: 9.0, toPlaza: true },
-  // North: 80주년 기념관 south forecourt up to 노천극장/광운스퀘어 north rim
+  // North: 80주년 기념관 south forecourt up to 노천극장/광운스퀘어 north rim (+3.2m)
   { id: 'library-to-plaza', a: [-12, -9], b: [-9, 1], width: 8.5, toPlaza: true },
-  // East: 광운스퀘어 east rim climbing up to 비마관 plaza
+  // East: 광운스퀘어 east rim climbing up to 비마관 plaza (+4.4m)
   { id: 'plaza-to-bima', a: [16, 19], b: [42, 19], width: 9.0, fromPlaza: true },
-  // South: 광운스퀘어 south rim down toward 옥의관 / 다산재 corridor
-  { id: 'plaza-south', a: [-3, 43], b: [-1, 52], width: 8.5, fromPlaza: true },
 ];
 
 // Raised planter terraces (cover + walls), stepping down to the south-east of the plaza

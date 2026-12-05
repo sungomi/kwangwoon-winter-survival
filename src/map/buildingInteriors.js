@@ -474,9 +474,9 @@ export function buildEnterableBuilding({
     for (let rz = bounds.minZ + 4.5; rz <= bounds.maxZ - 4.5; rz += 11) {
       if (!pointInPoly(rx, rz, poly) || distToPolyEdges(rx, rz, poly) < 3.0) continue;
       if (roofPropIdx % 3 === 0) {
-        // Rooftop HVAC unit (great cover for rooftop snipers!)
+        // Rooftop HVAC unit with consistent winter snow cap
         batch.add(new THREE.BoxGeometry(2.4, 1.45, 1.6), IM.hvac, V(rx, roofY + 0.725, rz));
-        batch.add(new THREE.BoxGeometry(2.1, 0.12, 1.3), IM.hvacDark, V(rx, roofY + 1.48, rz));
+        batch.add(new THREE.BoxGeometry(2.35, 0.14, 1.55), IM.ceiling, V(rx, roofY + 1.5, rz));
         covers.push({
           x: rx,
           z: rz,

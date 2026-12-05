@@ -592,12 +592,26 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
     }
   }
 
-  /* ------------------------------ 80주년기념관(도서관) 절벽 석축 옹벽 + 테라스 ------------------------------ */
+  /* ------------------------------ 80주년기념관(도서관) 하부 상가(광운로변) + 위쪽 언덕 옹벽 ------------------------------ */
   if (library) {
     const libCliffMat = new THREE.MeshLambertMaterial({ color: '#5c6066' });
+    const shopGlassMat = new THREE.MeshLambertMaterial({ color: '#93c5fd', transparent: true, opacity: 0.78 });
+    const shopInteriorMat = new THREE.MeshBasicMaterial({ color: '#fef3c7' });
+    const awningMats = [
+      new THREE.MeshLambertMaterial({ color: '#7c2d12' }),
+      new THREE.MeshLambertMaterial({ color: '#1e3a5f' }),
+      new THREE.MeshLambertMaterial({ color: '#14532d' }),
+      new THREE.MeshLambertMaterial({ color: '#6b1d2b' }),
+    ];
+    const shopLabels = [
+      ['CAFE KW', 'COFFEE & BAKERY'],
+      ['편의점 24H', 'KWANGWOON MART'],
+      ['광운문구 · 서점', 'CAMPUS BOOKSTORE'],
+      ['학생 라운지', 'LOUNGE & STUDY'],
+    ];
     const podiumY = library.baseY + 0.05;
     const poly = library.polygon;
-    // Wrap sheer granite cliff retaining wall around the elevated library podium (dramatic drop to 광운로 & plaza)
+
     for (let i = 0; i < poly.length; i++) {
       const p1 = poly[i];
       const p2 = poly[(i + 1) % poly.length];
@@ -613,26 +627,81 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
         nx = -nx;
         nz = -nz;
       }
+      const ang = Math.atan2(dz, dx);
       const outX = mx + nx * 4.0;
       const outZ = mz + nz * 4.0;
       const natOut = getNaturalHeight(outX, outZ);
-      if (podiumY - natOut < 0.8) continue;
-      const ang = Math.atan2(dz, dx);
+      const isWestStreet = nx < -0.35; // 광운로 방향 (도서관 하부 상가 정면!)
+
+      if (isWestStreet && len >= 20) {
+        // ---- 도서관 건물 하부 상가 (Street-level shops facing 광운로 — NO fence!) ----
+        const streetY = getTerrainHeight(outX, outZ);
+        const shopBaseY = Math.min(streetY, podiumY - 3.6);
+        const shopH = Math.max(3.6, podiumY - shopBaseY);
+        batch.add(new THREE.BoxGeometry(len + 0.8, shopH, 3.8), M.granite, V(mx + nx * 1.9, shopBaseY + shopH * 0.5, mz + nz * 1.9), -ang);
+        batch.add(new THREE.BoxGeometry(len + 1.2, 0.3, 4.2), M.paving, V(mx + nx * 2.0, podiumY + 0.06, mz + nz * 2.0), -ang);
+
+        const bayCount = Math.min(4, Math.max(2, Math.floor(len / 13)));
+        const bayLen = len / bayCount;
+        for (let bi = 0; bi < bayCount; bi++) {
+          const tMid = (bi + 0.5) / bayCount;
+          const bx = p1[0] + dx * tMid + nx * 3.85;
+          const bz = p1[1] + dz * tMid + nz * 3.85;
+          const winW = bayLen - 2.0;
+          const winH = Math.min(3.0, shopH - 0.8);
+          const winY = shopBaseY + winH * 0.5 + 0.15;
+          batch.add(new THREE.BoxGeometry(winW, winH, 0.15), shopInteriorMat, V(bx - nx * 0.08, winY, bz - nz * 0.08), -ang);
+          batch.add(new THREE.BoxGeometry(winW, winH, 0.22), shopGlassMat, V(bx + nx * 0.04, winY, bz + nz * 0.04), -ang);
+          batch.add(new THREE.BoxGeometry(winW + 0.4, 0.16, 0.35), M.frame, V(bx + nx * 0.06, shopBaseY + winH + 0.2, bz + nz * 0.06), -ang);
+          batch.add(new THREE.BoxGeometry(winW + 0.5, 0.22, 1.35), awningMats[bi % awningMats.length], V(bx + nx * 0.7, shopBaseY + winH + 0.35, bz + nz * 0.7), -ang);
+          const [title, sub] = shopLabels[bi % shopLabels.length];
+          const sSign = signMesh(Math.min(5.2, winW * 0.72), 0.78, signTexture(title, sub, { bg: '#1e293b', fg: '#ffffff', subFg: '#fde68a', accent: '#fbbf24' }));
+          sSign.position.set(bx + nx * 0.25, shopBaseY + winH + 0.88, bz + nz * 0.25);
+          sSign.rotation.y = Math.atan2(nx, nz);
+          worldGroup.add(sSign);
+          const pilX = p1[0] + dx * (bi / bayCount) + nx * 3.9;
+          const pilZ = p1[1] + dz * (bi / bayCount) + nz * 3.9;
+          batch.add(new THREE.BoxGeometry(0.85, shopH + 0.1, 0.55), M.graniteDark, V(pilX, shopBaseY + shopH * 0.5, pilZ), -ang);
+        }
+        continue;
+      }
+
+      if (podiumY - natOut < 1.2) continue;
       const lowY = natOut - 3.5;
       const wH = Math.max(3.5, podiumY - lowY);
-      // Sheer granite cliff retaining wall + battered rock cliff footing + top terrace deck + safety rail
       batch.add(new THREE.BoxGeometry(len + 1.2, wH, 4.0), M.granite, V(mx + nx * 2.0, podiumY - wH * 0.5, mz + nz * 2.0), -ang);
       batch.add(new THREE.BoxGeometry(len + 1.6, wH * 0.45, 5.2), libCliffMat, V(mx + nx * 2.4, lowY + wH * 0.225, mz + nz * 2.4), -ang);
       batch.add(new THREE.BoxGeometry(len + 1.4, 0.24, 4.2), M.paving, V(mx + nx * 2.0, podiumY + 0.06, mz + nz * 2.0), -ang);
-      batch.add(new THREE.BoxGeometry(len + 1.0, 0.08, 0.08), M.rail, V(mx + nx * 3.85, podiumY + 1.05, mz + nz * 3.85), -ang);
       const pilCount = Math.max(2, Math.floor(len / 6.5));
       for (let k = 0; k <= pilCount; k++) {
         const t = k / pilCount;
         const bx = p1[0] + dx * t + nx * 4.05;
         const bz = p1[1] + dz * t + nz * 4.05;
         batch.add(new THREE.BoxGeometry(0.75, wH, 0.75), M.graniteDark, V(bx, podiumY - wH * 0.5, bz), -ang);
-        batch.add(new THREE.BoxGeometry(0.08, 0.96, 0.08), M.rail, V(bx - nx * 0.2, podiumY + 0.58, bz - nz * 0.2), -ang);
       }
+    }
+
+    // ---- 도서관 건물 위쪽(북측) 언덕 옹벽 (Retaining wall holding back the hillside north of 80주년기념관) ----
+    {
+      const wallA = [-12, -91];
+      const wallB = [16, -98];
+      const wdx = wallB[0] - wallA[0];
+      const wdz = wallB[1] - wallA[1];
+      const wLen = Math.hypot(wdx, wdz);
+      const wAng = Math.atan2(wdz, wdx);
+      const wMidX = (wallA[0] + wallB[0]) * 0.5;
+      const wMidZ = (wallA[1] + wallB[1]) * 0.5;
+      const baseY = Math.min(getTerrainHeight(wallA[0], wallA[1]), getTerrainHeight(wallB[0], wallB[1]));
+      const wallH = 4.2;
+      batch.add(new THREE.BoxGeometry(wLen, wallH + 1.6, 1.3), M.granite, V(wMidX, baseY + (wallH - 1.6) * 0.5, wMidZ), -wAng);
+      batch.add(new THREE.BoxGeometry(wLen + 0.2, 0.26, 1.5), M.graniteDark, V(wMidX, baseY + wallH + 0.13, wMidZ), -wAng);
+      batch.add(new THREE.BoxGeometry(wLen + 0.1, 0.1, 1.4), M.snow, V(wMidX, baseY + wallH + 0.3, wMidZ), -wAng);
+      const pCount = Math.max(3, Math.floor(wLen / 5.5));
+      for (let k = 0; k <= pCount; k++) {
+        const t = k / pCount;
+        batch.add(new THREE.BoxGeometry(0.7, wallH + 1.6, 1.6), M.graniteDark, V(wallA[0] + wdx * t, baseY + (wallH - 1.6) * 0.5, wallA[1] + wdz * t), -wAng);
+      }
+      extraWalls.push({ type: 'invisible', a: wallA, b: wallB, baseY, maxY: baseY + wallH + 0.5 });
     }
   }
 

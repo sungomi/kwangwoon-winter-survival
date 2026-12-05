@@ -355,14 +355,18 @@ function fillWolgyeResidential(existingBuildings, roads, outlines, woods, pitche
   // 0) Hand-placed street-front commercial/villa buildings directly across 광운로 from 80주년기념관 (도서관 반대편 상가/주택)
   const kwangwoonRoAng = Math.atan2(-63 - 49, -35 - -93);
   const oppositeLibrarySpecs = [
-    { cx: -67, cz: -32, w: 14, d: 10, h: 13.5, facadeType: 'stone_modern', wallColor: '#d9d2c7', roofColor: '#528c68' },
-    { cx: -57, cz: -52, w: 15, d: 10.5, h: 15.0, facadeType: 'curtainwall', wallColor: '#cfd6de', roofColor: '#6c757d' },
-    { cx: -46, cz: -72, w: 14, d: 10, h: 12.5, facadeType: 'brick', wallColor: '#a35142', roofColor: '#4e8a64' },
-    { cx: -35, cz: -92, w: 15, d: 10.5, h: 14.0, facadeType: 'villa', wallColor: '#dfd5c6', roofColor: '#528c68' },
+    { cx: -54, cz: -62, w: 15, d: 10.5, h: 15.0, facadeType: 'curtainwall', wallColor: '#cfd6de', roofColor: '#6c757d' },
+    { cx: -44, cz: -80, w: 14.5, d: 10, h: 13.5, facadeType: 'brick', wallColor: '#a35142', roofColor: '#4e8a64' },
+    { cx: -35, cz: -98, w: 15, d: 10.5, h: 14.5, facadeType: 'stone_modern', wallColor: '#d9d2c7', roofColor: '#528c68' },
+    { cx: -68, cz: -68, w: 14, d: 10, h: 13.0, facadeType: 'villa', wallColor: '#dfd5c6', roofColor: '#528c68' },
+    { cx: -78, cz: -78, w: 14, d: 10, h: 12.5, facadeType: 'brick', wallColor: '#944a3d', roofColor: '#4e8a64' },
+    { cx: -92, cz: -70, w: 13.5, d: 9.5, h: 12.0, facadeType: 'villa', wallColor: '#e4ddd2', roofColor: '#c8cdd3' },
+    { cx: -62, cz: -94, w: 14, d: 10, h: 14.0, facadeType: 'stone_modern', wallColor: '#d6cfc2', roofColor: '#4c80a6' },
+    { cx: -50, cz: -110, w: 14.5, d: 10, h: 13.5, facadeType: 'brick', wallColor: '#a35142', roofColor: '#528c68' },
     { cx: -84, cz: -20, w: 13, d: 10, h: 12.0, facadeType: 'brick', wallColor: '#944a3d', roofColor: '#4e8a64' },
-    { cx: -80, cz: -44, w: 14, d: 10, h: 13.0, facadeType: 'villa', wallColor: '#e4ddd2', roofColor: '#c8cdd3' },
-    { cx: -70, cz: -64, w: 14, d: 10, h: 14.5, facadeType: 'stone_modern', wallColor: '#d6cfc2', roofColor: '#4c80a6' },
-    { cx: -58, cz: -84, w: 13.5, d: 9.5, h: 11.5, facadeType: 'brick', wallColor: '#a35142', roofColor: '#528c68' },
+    { cx: -98, cz: -28, w: 13.5, d: 9.5, h: 11.5, facadeType: 'villa', wallColor: '#dfd5c6', roofColor: '#c8cdd3' },
+    { cx: -75, cz: -10, w: 13, d: 9.5, h: 13.0, facadeType: 'stone_modern', wallColor: '#d9d2c7', roofColor: '#6c757d' },
+    { cx: -58, cz: -84, w: 13.5, d: 9.5, h: 12.0, facadeType: 'villa', wallColor: '#e4ddd2', roofColor: '#528c68' },
   ];
   for (const sp of oppositeLibrarySpecs) {
     const cs = Math.cos(kwangwoonRoAng);
@@ -668,9 +672,12 @@ function buildFences(outlines, mapped, roads, buildings = []) {
         const pb = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
         const mx = (pa[0] + pb[0]) * 0.5;
         const mz = (pa[1] + pb[1]) * 0.5;
-        // 복지관 옆 샛길(남서측 골목) 구간은 철제 울타리가 아닌 실물 콘크리트/석재 담장(wall)으로 처리
+        // 도서관(80주년기념관) 하부 상가 정면에는 울타리를 세우지 않음!
+        if (mx > -55 && mx < -10 && mz > -92 && mz < -12) return;
+        // 복지관 옆 샛길 및 도서관 위쪽(북측) 언덕 경계는 철제 울타리가 아닌 실물 콘크리트/석재 옹벽 담장(wall)으로 처리
         const isBokjiAlley = mx > -82 && mx < -38 && mz > 26 && mz < 84;
-        emitClippedSegment(isBokjiAlley ? 'wall' : 'campus', pa, pb);
+        const isLibraryNorthWall = mx > -20 && mx < 28 && mz > -138 && mz < -86;
+        emitClippedSegment(isBokjiAlley || isLibraryNorthWall ? 'wall' : 'campus', pa, pb);
       }
     }
   });
