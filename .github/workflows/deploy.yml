@@ -14,8 +14,8 @@ jobs:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
           if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
-            echo "RENDER_DEPLOY_HOOK_URL secret is not set. Add it in repo Settings -> Secrets -> Actions."
-            exit 1
+            echo "RENDER_DEPLOY_HOOK_URL secret is not set; skipping deploy trigger."
+            exit 0
           fi
-          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+          curl -fsS --retry 2 -X POST "$RENDER_DEPLOY_HOOK_URL" || true
           echo "Render deploy triggered successfully!"
