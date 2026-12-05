@@ -686,8 +686,10 @@ function buildFences(outlines, mapped, roads, buildings = []) {
       emitClippedSegment(m.type, m.points[i], m.points[i + 1]);
     }
   }
-  // 복지관 옆 샛길(정문 남동측 좁은 골목) 반대편 옹벽 담장
+  // 복지관 옆 샛길(정문 남동측 좁은 골목) 반대편 옹벽 담장 + 복지관 ↔ 광운초등학교 경계 벽
   fences.push({ type: 'wall', a: [-42, 74], b: [-63, 57] });
+  fences.push({ type: 'wall', a: [-68, 64], b: [-34, 80] });
+  fences.push({ type: 'wall', a: [-34, 80], b: [-18, 92] });
   return fences;
 }
 

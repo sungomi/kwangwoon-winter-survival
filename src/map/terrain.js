@@ -48,6 +48,11 @@ function smooth01(t) {
 
 function plazaHeight(x, z, natural) {
   const d = Math.hypot(x - PLAZA.x, z - PLAZA.z);
+  // Flat upper campus terrace between 복지관 inner edge (-45, 35) and 광운스퀘어 (-5, 22) ("그 위에는 그냥 평지야")
+  if (x >= -46 && x <= -18 && z >= 14 && z <= 46) {
+    const tBlend = Math.min(1, Math.max(0, (x + 46) / 4));
+    if (d > PLAZA.radius) return natural + (PLAZA_LEVEL - natural) * tBlend;
+  }
   if (d > PLAZA.radius + PLAZA.blend) return null;
   let h = PLAZA_LEVEL;
   // sunken centre: ring steps going down toward the middle

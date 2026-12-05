@@ -143,10 +143,11 @@ export function buildEnterableBuilding({
   rooftopLootSpots,
 }) {
   const poly = b.polygon;
-  const floorY = padY + 0.08;
-  const ceilingY = padY + LOBBY_HEIGHT;
-  const edges = extractEdges(poly, bounds.cx, bounds.cz);
   const isOpenPiloti = b.name === '복지관';
+  const lobbyH = isOpenPiloti ? 6.8 : LOBBY_HEIGHT;
+  const floorY = padY + 0.08;
+  const ceilingY = padY + lobbyH;
+  const edges = extractEdges(poly, bounds.cx, bounds.cz);
 
   // 1) Pick up to 2 doorway edges (front facing central plaza + a second well-spaced edge)
   const doorCandidates = edges
@@ -193,7 +194,7 @@ export function buildEnterableBuilding({
         const t = k / colCount;
         const px = e.a[0] + e.dx * t;
         const pz = e.a[1] + e.dz * t;
-        batch.add(new THREE.BoxGeometry(0.85, LOBBY_HEIGHT, 0.85), IM.pillar, V(px, padY + LOBBY_HEIGHT * 0.5, pz));
+        batch.add(new THREE.BoxGeometry(0.85, lobbyH, 0.85), IM.pillar, V(px, padY + lobbyH * 0.5, pz));
         batch.add(new THREE.BoxGeometry(1.05, 0.4, 1.05), IM.pillarBase, V(px, padY + 0.2, pz));
         covers.push({
           x: px,
@@ -344,6 +345,8 @@ export function buildEnterableBuilding({
   for (let gx = bounds.minX + 3.5; gx <= bounds.maxX - 3.5; gx += stepGrid) {
     for (let gz = bounds.minZ + 3.5; gz <= bounds.maxZ - 3.5; gz += stepGrid) {
       if (!pointInPoly(gx, gz, poly) || distToPolyEdges(gx, gz, poly) < 2.2) continue;
+      // Keep the under-piloti staircase corridor beneath 복지관 completely open!
+      if (isOpenPiloti && gx >= -66 && gx <= -42 && gz >= 28 && gz <= 50) continue;
 
       // Ceiling light panel at every interior grid point (well-lit rooms!)
       batch.add(new THREE.BoxGeometry(2.2, 0.08, 0.7), IM.lightPanel, V(gx, ceilingY - 0.1, gz));

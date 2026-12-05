@@ -625,34 +625,103 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
       const isWestStreet = nx < -0.35; // 광운로 방향 (도서관 하부 상가 정면!)
 
       if (isWestStreet && len >= 20) {
-        // ---- 도서관 건물 하부 상가 (Street-level shops facing 광운로 — NO fence!) ----
+        // ---- 80주년기념관(도서관) 광운로변 1층 도보 아케이드 ----
+        // Real Roadview layout facing 광운로:
+        // - Ground floor is right at 1F street sidewalk level (NOT buried underground!)
+        // - LEFT (north / parking side): solid architectural concrete wall + underground parking entrance
+        // - RIGHT (south / campus side): 1F street-level shops + open building main entrance
+        // - UPPER MASS: dramatic 3.6m cantilevered overhang jutting out over the 1F sidewalk!
         const streetY = getTerrainHeight(outX, outZ);
-        const shopBaseY = Math.min(streetY, podiumY - 3.6);
-        const shopH = Math.max(3.6, podiumY - shopBaseY);
-        batch.add(new THREE.BoxGeometry(len + 0.8, shopH, 3.8), M.granite, V(mx + nx * 1.9, shopBaseY + shopH * 0.5, mz + nz * 1.9), -ang);
-        batch.add(new THREE.BoxGeometry(len + 1.2, 0.3, 4.2), M.paving, V(mx + nx * 2.0, podiumY + 0.06, mz + nz * 2.0), -ang);
+        const level1Y = streetY;
+        const arcH = 4.4;
+        const roofTopY = library.baseY + library.height;
+        const overhangH = Math.max(4.5, roofTopY - (level1Y + arcH));
+        const overhangMat = new THREE.MeshLambertMaterial({ color: '#d4d8de' });
+        const soffitMat = new THREE.MeshLambertMaterial({ color: '#c4c9d0' });
+        const parkDarkMat = new THREE.MeshLambertMaterial({ color: '#111827' });
+        const parkWarnMat = new THREE.MeshLambertMaterial({ color: '#facc15' });
 
-        const bayCount = Math.min(4, Math.max(2, Math.floor(len / 13)));
-        const bayLen = len / bayCount;
-        for (let bi = 0; bi < bayCount; bi++) {
-          const tMid = (bi + 0.5) / bayCount;
-          const bx = p1[0] + dx * tMid + nx * 3.85;
-          const bz = p1[1] + dz * tMid + nz * 3.85;
-          const winW = bayLen - 2.0;
-          const winH = Math.min(3.0, shopH - 0.8);
-          const winY = shopBaseY + winH * 0.5 + 0.15;
-          batch.add(new THREE.BoxGeometry(winW, winH, 0.15), shopInteriorMat, V(bx - nx * 0.08, winY, bz - nz * 0.08), -ang);
-          batch.add(new THREE.BoxGeometry(winW, winH, 0.22), shopGlassMat, V(bx + nx * 0.04, winY, bz + nz * 0.04), -ang);
-          batch.add(new THREE.BoxGeometry(winW + 0.4, 0.16, 0.35), M.frame, V(bx + nx * 0.06, shopBaseY + winH + 0.2, bz + nz * 0.06), -ang);
-          batch.add(new THREE.BoxGeometry(winW + 0.5, 0.22, 1.35), awningMats[bi % awningMats.length], V(bx + nx * 0.7, shopBaseY + winH + 0.35, bz + nz * 0.7), -ang);
-          const [title, sub] = shopLabels[bi % shopLabels.length];
-          const sSign = signMesh(Math.min(5.2, winW * 0.72), 0.78, signTexture(title, sub, { bg: '#1e293b', fg: '#ffffff', subFg: '#fde68a', accent: '#fbbf24' }));
-          sSign.position.set(bx + nx * 0.25, shopBaseY + winH + 0.88, bz + nz * 0.25);
-          sSign.rotation.y = Math.atan2(nx, nz);
-          worldGroup.add(sSign);
-          const pilX = p1[0] + dx * (bi / bayCount) + nx * 3.9;
-          const pilZ = p1[1] + dz * (bi / bayCount) + nz * 3.9;
-          batch.add(new THREE.BoxGeometry(0.85, shopH + 0.1, 0.55), M.graniteDark, V(pilX, shopBaseY + shopH * 0.5, pilZ), -ang);
+        // 1) Iconic cantilevered upper building overhang jutting 3.6m out over the 1F sidewalk!
+        batch.add(
+          new THREE.BoxGeometry(len + 0.6, overhangH, 3.8),
+          overhangMat,
+          V(mx + nx * 1.9, level1Y + arcH + overhangH * 0.5, mz + nz * 1.9),
+          -ang
+        );
+        // Clean ceiling soffit under the cantilever + recessed warm arcade lights
+        batch.add(
+          new THREE.BoxGeometry(len + 0.4, 0.16, 3.8),
+          soffitMat,
+          V(mx + nx * 1.9, level1Y + arcH - 0.08, mz + nz * 1.9),
+          -ang
+        );
+        // Paved 1F pedestrian sidewalk running cleanly at street level under the cantilever
+        batch.add(
+          new THREE.BoxGeometry(len + 1.0, 0.24, 4.4),
+          M.paving,
+          V(mx + nx * 2.2, level1Y - 0.04, mz + nz * 2.2),
+          -ang
+        );
+
+        // Determine which end of the edge (p1 -> p2) is NORTH (left when looking from 광운로) vs SOUTH (right)
+        const p1IsNorth = p1[1] < p2[1];
+        const northPt = p1IsNorth ? p1 : p2;
+        const southPt = p1IsNorth ? p2 : p1;
+        const sdx = southPt[0] - northPt[0];
+        const sdz = southPt[1] - northPt[1];
+
+        // 2) LEFT HALF (t = 0.0 .. 0.46, north side): Solid architectural concrete wall + underground parking entrance!
+        const wallEndT = 0.46;
+        const wallLen = len * wallEndT;
+        const wallMidX = northPt[0] + sdx * (wallEndT * 0.5) + nx * 0.35;
+        const wallMidZ = northPt[1] + sdz * (wallEndT * 0.5) + nz * 0.35;
+        batch.add(new THREE.BoxGeometry(wallLen, arcH, 0.9), M.granite, V(wallMidX, level1Y + arcH * 0.5, wallMidZ), -ang);
+        // Underground parking entrance portal carved into the left/north wall
+        const parkX = northPt[0] + sdx * 0.22 + nx * 0.85;
+        const parkZ = northPt[1] + sdz * 0.22 + nz * 0.85;
+        batch.add(new THREE.BoxGeometry(6.4, 3.1, 0.4), parkDarkMat, V(parkX, level1Y + 1.55, parkZ), -ang);
+        batch.add(new THREE.BoxGeometry(6.8, 0.26, 0.55), parkWarnMat, V(parkX, level1Y + 3.22, parkZ), -ang);
+        const parkSign = signMesh(4.6, 0.68, signTexture('지하주차장 입구', 'PARKING ENTRANCE · HEIGHT 2.3m', { bg: '#1e293b', fg: '#facc15', subFg: '#e2e8f0', accent: '#facc15' }));
+        parkSign.position.set(parkX + nx * 0.3, level1Y + 3.78, parkZ + nz * 0.3);
+        parkSign.rotation.y = Math.atan2(nx, nz);
+        worldGroup.add(parkSign);
+
+        // 3) RIGHT HALF (t = 0.46 .. 1.0, south side): Street-level 1F shops + main building entrance!
+        const shopCount = 3;
+        const shopSpanT = 1.0 - wallEndT;
+        const bayLen = (len * shopSpanT) / shopCount;
+        for (let bi = 0; bi < shopCount; bi++) {
+          const tMid = wallEndT + ((bi + 0.5) / shopCount) * shopSpanT;
+          const bx = northPt[0] + sdx * tMid + nx * 0.45;
+          const bz = northPt[1] + sdz * tMid + nz * 0.45;
+          const winW = bayLen - 1.6;
+          const winH = 3.2;
+          const winY = level1Y + winH * 0.5 + 0.1;
+          const isMainEntry = bi === shopCount - 1; // rightmost bay = 1F building main entrance!
+          if (isMainEntry) {
+            // Open recessed glass entrance vestibule directly at 1F street level
+            batch.add(new THREE.BoxGeometry(winW, winH, 0.18), shopGlassMat, V(bx - nx * 0.35, winY, bz - nz * 0.35), -ang);
+            batch.add(new THREE.BoxGeometry(winW + 0.5, 0.22, 0.4), M.frame, V(bx, level1Y + winH + 0.22, bz), -ang);
+            const entSign = signMesh(Math.min(5.2, winW * 0.78), 0.78, signTexture('80주년기념관 출입구', 'CENTRAL LIBRARY 1F ENTRANCE', { bg: '#14213d', fg: '#ffffff', subFg: '#fde68a', accent: '#38bdf8' }));
+            entSign.position.set(bx + nx * 0.28, level1Y + winH + 0.75, bz + nz * 0.28);
+            entSign.rotation.y = Math.atan2(nx, nz);
+            worldGroup.add(entSign);
+          } else {
+            // Illuminated 1F street-level commercial shopfront
+            batch.add(new THREE.BoxGeometry(winW, winH, 0.15), shopInteriorMat, V(bx - nx * 0.08, winY, bz - nz * 0.08), -ang);
+            batch.add(new THREE.BoxGeometry(winW, winH, 0.22), shopGlassMat, V(bx + nx * 0.04, winY, bz + nz * 0.04), -ang);
+            batch.add(new THREE.BoxGeometry(winW + 0.4, 0.16, 0.35), M.frame, V(bx + nx * 0.06, level1Y + winH + 0.18, bz + nz * 0.06), -ang);
+            batch.add(new THREE.BoxGeometry(winW + 0.4, 0.22, 1.15), awningMats[bi % awningMats.length], V(bx + nx * 0.6, level1Y + winH + 0.32, bz + nz * 0.6), -ang);
+            const [title, sub] = shopLabels[bi % shopLabels.length];
+            const sSign = signMesh(Math.min(5.0, winW * 0.74), 0.76, signTexture(title, sub, { bg: '#1e293b', fg: '#ffffff', subFg: '#fde68a', accent: '#fbbf24' }));
+            sSign.position.set(bx + nx * 0.25, level1Y + winH + 0.82, bz + nz * 0.25);
+            sSign.rotation.y = Math.atan2(nx, nz);
+            worldGroup.add(sSign);
+          }
+          // Supporting steel/granite arcade column holding up the cantilevered upper mass
+          const colX = northPt[0] + sdx * (wallEndT + ((bi + 1) / shopCount) * shopSpanT) + nx * 3.45;
+          const colZ = northPt[1] + sdz * (wallEndT + ((bi + 1) / shopCount) * shopSpanT) + nz * 3.45;
+          batch.add(new THREE.BoxGeometry(0.55, arcH, 0.55), M.graniteDark, V(colX, level1Y + arcH * 0.5, colZ), -ang);
         }
         continue;
       }

@@ -36,13 +36,13 @@ export const AMPHITHEATER = {
   endAng: Math.PI * 0.42,
 };
 
-// Grand campus staircases ONLY where real elevation drops require stairs (flat south rim stays open paved walkway!)
+// Grand campus staircases ONLY where real elevation drops require stairs
 export const STAIRS = [
-  // NW: Real grand staircase between 복지관 and 80주년 기념관 climbing from 광운로 up to 광운스퀘어/노천극장 (+7.9m)
+  // NW: Real grand staircase between 복지관 and 80주년 기념관 climbing from 광운로 up to 광운스퀘어 (+7.9m)
   { id: 'bokji-library-stairs', a: [-48, -14], b: [-22, 6], width: 9.5, toPlaza: true },
-  // West: straight from 정문 / 복지관 open piloti breezeway up to 노천극장/광운스퀘어 west rim (+4.9m)
-  { id: 'bokji-to-plaza', a: [-39, 28], b: [-26, 24], width: 9.0, toPlaza: true },
-  // North: 80주년 기념관 south forecourt up to 노천극장/광운스퀘어 north rim (+3.2m)
+  // 정문 → 복지관 밑 필로티 계단: climbs directly UNDERNEATH 복지관 from flat 정문 up to flat upper campus plaza!
+  { id: 'bokji-under-piloti', a: [-62, 43], b: [-45, 35], width: 9.5, toPlaza: true },
+  // North: 80주년 기념관 south forecourt up to 광운스퀘어 north rim (+3.2m)
   { id: 'library-to-plaza', a: [-12, -9], b: [-9, 1], width: 8.5, toPlaza: true },
   // East: 광운스퀘어 east rim climbing up to 비마관 plaza (+4.4m)
   { id: 'plaza-to-bima', a: [16, 19], b: [42, 19], width: 9.0, fromPlaza: true },

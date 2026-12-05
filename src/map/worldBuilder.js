@@ -762,11 +762,12 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     const enterable = isEnterableCampusBuilding(b, bounds);
     // Enterable campus buildings: open 1st-floor lobby (padY..padY+LOBBY_HEIGHT), upper extruded body above it!
     // Non-enterable buildings: visible 0.85m stone foundation plinth above padY, rooted 6m underground.
+    const lobbyH = b.name === '복지관' ? 6.8 : LOBBY_HEIGHT;
     const VISIBLE_PLINTH = enterable ? 0 : 0.85;
     const plinthBottom = Math.min(minFootY, padY) - 6.0;
     const plinthHeight = Math.max(1.5, padY + VISIBLE_PLINTH - plinthBottom);
-    const bodyBaseY = enterable ? padY + LOBBY_HEIGHT : padY + VISIBLE_PLINTH;
-    const bodyHeight = enterable ? Math.max(3.5, b.height - LOBBY_HEIGHT) : Math.max(4.0, b.height - VISIBLE_PLINTH);
+    const bodyBaseY = enterable ? padY + lobbyH : padY + VISIBLE_PLINTH;
+    const bodyHeight = enterable ? Math.max(3.5, b.height - lobbyH) : Math.max(4.0, b.height - VISIBLE_PLINTH);
     const totalHeight = bodyBaseY + bodyHeight - padY;
 
     const shape = createShapeFromPolygon(b.polygon);
@@ -824,7 +825,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     plinthGeo.rotateX(-Math.PI / 2);
     const plinthMesh = new THREE.Mesh(plinthGeo, plinthMatCache.get(plinthColor));
     // Flush under body (or under 1st-floor slab for enterable campus buildings)
-    plinthMesh.position.y = enterable ? -(LOBBY_HEIGHT + plinthHeight) : -plinthHeight;
+    plinthMesh.position.y = enterable ? -(lobbyH + plinthHeight) : -plinthHeight;
     plinthMesh.castShadow = b.isCampus;
     plinthMesh.receiveShadow = true;
     mesh.add(plinthMesh);
