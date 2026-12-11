@@ -205,10 +205,9 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
     flatBatch.add(geo, grassMat, ORIGIN);
   }
 
-  // Level asphalt roads (flat cross-section, zero sideways tilt) + curbs & lane dashes on wide avenues
-  const roadMat = new THREE.MeshLambertMaterial({ color: '#394350', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  // Level asphalt roads (realistic winter asphalt, flat cross-section, smooth joints, clean lane dashes)
+  const roadMat = new THREE.MeshLambertMaterial({ color: '#535e6d', side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const laneMarkMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0', polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
-  const curbMat = new THREE.MeshLambertMaterial({ color: '#b4b8be' });
   for (const road of mapData.roads || []) {
     const pts = road.points;
     const halfW = road.width * 0.5;
@@ -251,7 +250,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       geo.computeVertexNormals();
       flatBatch.add(geo, roadMat, ORIGIN);
 
-      // Dashed white center lane markings & raised granite sidewalks on major avenues (광운로 등)
+      // Dashed white center lane markings on major avenues (광운로 등)
       if (isMajor && len >= 3) {
         const ang = Math.atan2(dz, dx);
         const dashCount = Math.floor(len / 6.5);
@@ -262,23 +261,11 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
           const my = getTerrainHeight(mx, mz) + 0.17;
           flatBatch.add(new THREE.BoxGeometry(2.8, 0.02, 0.18), laneMarkMat, new THREE.Vector3(mx, my, mz), -ang);
         }
-        const ux = -dz / len;
-        const uz = dx / len;
-        for (const side of [-1, 1]) {
-          const sx1 = x1 + ux * side * (halfW + 0.65);
-          const sz1 = z1 + uz * side * (halfW + 0.65);
-          const sx2 = x2 + ux * side * (halfW + 0.65);
-          const sz2 = z2 + uz * side * (halfW + 0.65);
-          const y1 = getTerrainHeight(x1, z1) + 0.14;
-          const y2 = getTerrainHeight(x2, z2) + 0.14;
-          const curbGeo = buildSlopedPrismGeo(sx1, sz1, y1 - 0.35, y1 + 0.16, sx2, sz2, y2 - 0.35, y2 + 0.16, 1.3);
-          if (curbGeo) batch.add(curbGeo, curbMat, ORIGIN);
-        }
       }
 
-      // Level circular joint cap at polyline bends
+      // Smooth circular joint cap at polyline bends
       if (i > 0) {
-        const cap = new THREE.CircleGeometry(halfW, 10);
+        const cap = new THREE.CircleGeometry(halfW, 16);
         cap.rotateX(-Math.PI / 2);
         flatBatch.add(cap, roadMat, new THREE.Vector3(x1, getTerrainHeight(x1, z1) + 0.14, z1));
       }
@@ -286,7 +273,7 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
   }
 
   // Athletic pitches & varied non-building tactical cover
-  const edgeMat = new THREE.LineBasicMaterial({ color: '#111418', linewidth: 1 });
+  const edgeMat = new THREE.LineBasicMaterial({ color: '#334155', transparent: true, opacity: 0.25 });
   const covers = [];
   const crateMat = new THREE.MeshLambertMaterial({ color: '#9c6b3f' });
   const sandbagMat = new THREE.MeshLambertMaterial({ color: '#c4b89b' });
@@ -914,9 +901,9 @@ export function buildCampusWorld(scene, mapData, labelsLayer) {
       const solarMat = new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.3, metalness: 0.35 });
       const pW = 3.2;
       const pD = 2.1;
-      for (let px = bounds.minX + 3; px < bounds.maxX - 3; px += 3.8) {
-        for (let pz = bounds.minZ + 3; pz < bounds.maxZ - 3; pz += 3.0) {
-          if (!pointInPoly(px, pz, b.polygon) || distToPolyEdge(px, pz, b.polygon) < 2.2) continue;
+      for (let px = bounds.minX + 4; px < bounds.maxX - 4; px += 3.8) {
+        for (let pz = bounds.minZ + 4; pz < bounds.maxZ - 4; pz += 3.0) {
+          if (!pointInPoly(px, pz, b.polygon) || distToPolyEdge(px, pz, b.polygon) < 3.4) continue;
           const panel = new THREE.Mesh(new THREE.BoxGeometry(pW, 0.1, pD), solarMat);
           panel.position.set(px, bodyHeight + 0.75, pz);
           panel.rotation.x = -0.32;

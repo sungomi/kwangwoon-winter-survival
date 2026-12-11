@@ -249,65 +249,88 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     return zone.phaseIdx >= 0 && Math.hypot(x - zone.cur.x, z - zone.cur.z) > zone.cur.r;
   }
 
-  /* ------------------------------ Networking ------------------------------ */
+  /* ------------------------------ Networking (auto-reconnect + PvP sync) ------------------------------ */
   let ws = null;
   let netSyncTimer = 0;
-  try {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${proto}//${location.host}/ws`);
-    ws.addEventListener('message', (ev) => {
-      let msg;
-      try {
-        msg = JSON.parse(ev.data);
-      } catch {
-        return;
-      }
-      if (msg.type === 'welcome') {
-        myId = msg.id;
-        myName = msg.name || myName;
-        for (const rp of msg.roster || []) addRemotePlayer(rp);
-        onFeed?.(`🌐 ${msg.name}님 접속 완료`);
-        notify();
-      } else if (msg.type === 'join') {
-        addRemotePlayer(msg.player);
-        onFeed?.(`👤 ${msg.player.name}님 참전!`);
-        notify();
-      } else if (msg.type === 'leave') {
-        removeRemotePlayer(msg.id);
-        notify();
-      } else if (msg.type === 'snapshot') {
-        for (const s of msg.states || []) {
-          if (s.id === myId) continue;
-          const rp = remotePlayers.get(s.id);
-          if (rp) {
-            rp.tx = s.x;
-            rp.ty = s.y;
-            rp.tz = s.z;
-            rp.yaw = s.yaw;
-            rp.hp = s.hp;
-            rp.alive = s.alive;
-            rp.avatar.group.visible = s.alive;
-            if (s.weapon !== undefined) rp.avatar.setWeapon(s.weapon);
-          }
+  let reconnectDelay = 2000;
+  let hadRivals = false;
+
+  function connectWs() {
+    try {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const sock = new WebSocket(`${proto}//${location.host}/ws`);
+      ws = sock;
+      sock.addEventListener('open', () => {
+        reconnectDelay = 2000;
+      });
+      sock.addEventListener('message', (ev) => {
+        let msg;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch {
+          return;
         }
-      } else if (msg.type === 'throw') {
-        spawnProjectile(
-          new THREE.Vector3(msg.origin.x, msg.origin.y, msg.origin.z),
-          new THREE.Vector3(msg.dir.x, msg.dir.y, msg.dir.z),
-          msg.weapon,
-          { kind: 'remote', id: msg.id }
-        );
-      } else if (msg.type === 'damaged') {
-        applyPlayerDamage(msg.damage || 18, msg.by || '라이벌');
-      } else if (msg.type === 'eliminated') {
-        onFeed?.(`💀 ${msg.killerName} ▸ ${msg.victimName}`);
-        if (msg.victimId === myId) handlePlayerDeath(msg.killerName);
-        notify();
-      }
-    });
-  } catch {
-    ws = null;
+        if (msg.type === 'welcome') {
+          myId = msg.id;
+          myName = msg.name || myName;
+          for (const rp of msg.roster || []) addRemotePlayer(rp);
+          if ((msg.roster || []).length > 0) hadRivals = true;
+          onFeed?.(`🌐 ${msg.name}님 접속 완료 (접속자 ${(msg.roster || []).length + 1}명)`);
+          notify();
+        } else if (msg.type === 'join') {
+          addRemotePlayer(msg.player);
+          hadRivals = true;
+          onFeed?.(`👤 ${msg.player.name}님 참전!`);
+          notify();
+        } else if (msg.type === 'leave') {
+          removeRemotePlayer(msg.id);
+          notify();
+        } else if (msg.type === 'snapshot') {
+          for (const s of msg.states || []) {
+            if (s.id === myId) continue;
+            const rp = remotePlayers.get(s.id);
+            if (rp) {
+              rp.tx = s.x;
+              rp.ty = s.y;
+              rp.tz = s.z;
+              rp.yaw = s.yaw;
+              rp.hp = s.hp;
+              rp.alive = s.alive;
+              rp.avatar.group.visible = s.alive;
+              if (s.weapon !== undefined) rp.avatar.setWeapon(s.weapon);
+            }
+          }
+        } else if (msg.type === 'throw') {
+          spawnProjectile(
+            new THREE.Vector3(msg.origin.x, msg.origin.y, msg.origin.z),
+            new THREE.Vector3(msg.dir.x, msg.dir.y, msg.dir.z),
+            msg.weapon,
+            { kind: 'remote', id: msg.id }
+          );
+        } else if (msg.type === 'damaged') {
+          applyPlayerDamage(msg.damage || 20, msg.by || '라이벌');
+        } else if (msg.type === 'eliminated') {
+          onFeed?.(`💀 ${msg.killerName} ▸ ${msg.victimName}`);
+          if (msg.victimId === myId) handlePlayerDeath(msg.killerName);
+          else if (msg.killerId === myId) kills++;
+          notify();
+        }
+      });
+      sock.addEventListener('close', () => {
+        if (ws === sock) ws = null;
+        setTimeout(() => {
+          reconnectDelay = Math.min(8000, reconnectDelay * 1.5);
+          connectWs();
+        }, reconnectDelay);
+      });
+    } catch {
+      ws = null;
+    }
   }
+  connectWs();
+  setInterval(() => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
+  }, 20000);
 
   function addRemotePlayer(rp) {
     if (remotePlayers.has(rp.id)) return;
@@ -362,14 +385,14 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
   }
 
   function aliveCount() {
-    return (alive ? 1 : 0) + bots.filter((b) => b.alive).length + Array.from(remotePlayers.values()).filter((r) => r.alive).length;
+    return (alive ? 1 : 0) + Array.from(remotePlayers.values()).filter((r) => r.alive).length;
   }
 
   function endMatch(won, killer = null) {
     if (matchPhase === 'over') return;
     const rank = won ? 1 : aliveCount() + 1;
     matchPhase = 'over';
-    onMatchOver?.({ won, rank, total: TOTAL_PLAYERS + remotePlayers.size, kills, killer, time: matchTime });
+    onMatchOver?.({ won, rank, total: 1 + remotePlayers.size, kills, killer, time: matchTime });
     notify();
   }
 
@@ -402,7 +425,7 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     s.mesh.position.set(x, getTerrainHeight(x, z), z);
   }
 
-  for (let i = 0; i < 34; i++) spawnSnowman(i);
+  // NPCs (snowmen & AI bots) removed for pure multiplayer PvP + exploration!
 
   function killSnowman(s, killer) {
     s.alive = false;
@@ -478,6 +501,11 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     };
     for (const s of pickSubset(indoorSpots, 42)) spawnSpot(s, false);
     for (const s of pickSubset(roofSpots, 26)) spawnSpot(s, true);
+    // Also scatter 32 outdoor campus loot pickups (plazas, amphitheater, walkways) since snowmen NPCs are removed
+    for (let i = 0; i < 32; i++) {
+      const [ox, oz] = randomCampusSpot(25);
+      spawnSpot({ x: ox, y: getTerrainHeight(ox, oz), z: oz }, false);
+    }
   }
 
   // 무기는 눈사람만 떨군다: snowmen are the only source of guns on the ground
@@ -547,50 +575,8 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     a.beacon.visible = false;
   }
 
-  /* ------------------------------ Bots ------------------------------ */
-  BOT_NAMES.forEach((name, i) => {
-    const avatar = createPlayerAvatar(BOT_COLORS[i % BOT_COLORS.length], name);
-    avatar.group.visible = false;
-    scene.add(avatar.group);
-    bots.push({
-      id: `bot${i}`,
-      name,
-      avatar,
-      x: 0, y: 0, z: 0,
-      vx: 0, vz: 0,
-      hp: 100,
-      alive: true,
-      state: 'plane', // plane | air | ground
-      jumpT: 0,
-      landX: 0, landZ: 0,
-      weapon: null, mag: 0, reloadT: 0,
-      helmet: 0, vest: 0, medkits: 0,
-      ammo: 0,
-      stunTimer: 0, fireCooldown: 0, wanderTimer: 0, walkPhase: 0,
-      target: null, goal: null, skill: rand(0.55, 1.0), healT: 0, lastHitBy: null,
-    });
-  });
-
-  function resetBots() {
-    for (const b of bots) {
-      b.hp = 100;
-      b.alive = true;
-      b.state = 'plane';
-      b.jumpT = rand(0.18, 0.85);
-      b.weapon = null;
-      b.mag = 0;
-      b.ammo = 0;
-      b.helmet = 0;
-      b.vest = 0;
-      b.medkits = 0;
-      b.target = null;
-      b.goal = null;
-      b.avatar.group.visible = false;
-      b.avatar.setWeapon(null);
-      b.avatar.setGear(0, 0);
-      b.avatar.updateLabel(b.name, 100);
-    }
-  }
+  /* ------------------------------ Bots (disabled: pure multiplayer) ------------------------------ */
+  function resetBots() {}
 
   function terrainLOS(ax, ay, az, bx, by, bz) {
     const dist = Math.hypot(bx - ax, bz - az);
@@ -1435,9 +1421,8 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     healing = null;
     Object.assign(inventory, { snowballs: 0, flashbangs: 0, medkits: 0, drinks: 0, helmet: 0, vest: 0 });
     onWeaponModelChange?.('hands');
-    for (const s of snowmen) placeSnowman(s);
+    hadRivals = remotePlayers.size > 0;
     spawnBuildingLoot();
-    resetBots();
     matchTime = 0;
 
     // Random flight path crossing the campus
@@ -1496,7 +1481,7 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
     const pPhase = callbacks.getPlayerPhase?.() || 'ground';
     if (matchPhase === 'plane' && pPhase === 'ground') {
       matchPhase = 'live';
-      onBanner?.('🪂 착지! 눈사람을 잡아 무기를 파밍하세요', 'info');
+      onBanner?.('🪂 착지! 건물 내부·옥상·광장에서 무기와 장비를 파밍하세요', 'info');
     }
 
     updateZone(dt);
@@ -1563,11 +1548,10 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
       a.beacon.material.emissiveIntensity = 0.6 + Math.sin(a.age * 6) * 0.4;
     }
 
-    updateSnowmen(dt);
-    updateBots(dt);
     updateProjectiles(dt);
 
-    if (matchPhase === 'live' && alive && aliveCount() === 1) {
+    // Only end as victory if other real players actually participated and were eliminated
+    if (matchPhase === 'live' && alive && hadRivals && aliveCount() === 1) {
       endMatch(true);
     }
 
@@ -1588,7 +1572,7 @@ export function createSurvivalCombatSystem(scene, world, collision, playArea, ca
       },
       inventory: { ...inventory },
       survivors: aliveCount(),
-      total: TOTAL_PLAYERS + remotePlayers.size,
+      total: 1 + remotePlayers.size,
       zone: {
         phase: Math.max(1, zone.phaseIdx + 1),
         state: zone.state,

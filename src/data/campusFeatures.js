@@ -23,17 +23,17 @@ export const PLAZA = {
 };
 
 // Real Kwangwoon Univ. 노천극장 (Outdoor Amphitheater) behind 새빛관 & beside 비마관/화도관,
-// wrapping the actual OSM futsal + basketball court at [112, -52]
+// cleanly framing the outside of the OSM futsal + basketball courts at [112, -53] with zero court clipping!
 export const AMPHITHEATER = {
   x: 112,
-  z: -52,
-  innerR: 21.5,
-  tiers: 7,
-  tierDepth: 1.45,
-  tierRise: 0.44,
-  // Semicircular arc wrapping the north / east / south-east hillside (facing west toward the stage/화도관)
-  startAng: -Math.PI * 0.62,
-  endAng: Math.PI * 0.42,
+  z: -53,
+  innerR: 25.5,
+  tiers: 6,
+  tierDepth: 1.4,
+  tierRise: 0.42,
+  // Semicircular arc wrapping cleanly along the east/south-east hillside outside both sports courts
+  startAng: -Math.PI * 0.44,
+  endAng: Math.PI * 0.44,
 };
 
 // Grand campus staircases ONLY where real elevation drops require stairs

@@ -641,18 +641,19 @@ export function buildCampusFeatures(worldGroup, batch, buildings, outlines) {
         const parkDarkMat = new THREE.MeshLambertMaterial({ color: '#111827' });
         const parkWarnMat = new THREE.MeshLambertMaterial({ color: '#facc15' });
 
-        // 1) Iconic cantilevered upper building overhang jutting 3.6m out over the 1F sidewalk!
+        // 1) Iconic cantilevered upper building overhang jutting 2.8m out over the 1F sidewalk (flush below roof!)
+        const safeOverhangH = Math.max(3.5, roofTopY - (level1Y + arcH) - 0.15);
         batch.add(
-          new THREE.BoxGeometry(len + 0.6, overhangH, 3.8),
+          new THREE.BoxGeometry(len - 0.4, safeOverhangH, 3.0),
           overhangMat,
-          V(mx + nx * 1.9, level1Y + arcH + overhangH * 0.5, mz + nz * 1.9),
+          V(mx + nx * 1.5, level1Y + arcH + safeOverhangH * 0.5, mz + nz * 1.5),
           -ang
         );
-        // Clean ceiling soffit under the cantilever + recessed warm arcade lights
+        // Clean ceiling soffit under the cantilever
         batch.add(
-          new THREE.BoxGeometry(len + 0.4, 0.16, 3.8),
+          new THREE.BoxGeometry(len - 0.6, 0.16, 3.0),
           soffitMat,
-          V(mx + nx * 1.9, level1Y + arcH - 0.08, mz + nz * 1.9),
+          V(mx + nx * 1.5, level1Y + arcH - 0.08, mz + nz * 1.5),
           -ang
         );
         // Paved 1F pedestrian sidewalk running cleanly at street level under the cantilever

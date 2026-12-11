@@ -125,7 +125,9 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    if (msg.type === 'move') {
+    if (msg.type === 'ping') {
+      return;
+    } else if (msg.type === 'move') {
       player.x = msg.x;
       player.y = msg.y;
       player.z = msg.z;
@@ -141,13 +143,14 @@ wss.on('connection', (ws) => {
     } else if (msg.type === 'hit' && players.has(msg.targetId)) {
       const target = players.get(msg.targetId);
       if (!target.alive) return;
-      target.hp = Math.max(0, target.hp - (msg.damage || 25));
+      const dmg = Math.max(1, Math.min(120, Number(msg.damage) || 25));
+      target.hp = Math.max(0, target.hp - dmg);
       if (target.hp <= 0) {
         target.alive = false;
         player.kills++;
         broadcast({ type: 'eliminated', victimId: target.id, victimName: target.name, killerId: id, killerName: player.name });
       } else {
-        target.ws.send(JSON.stringify({ type: 'damaged', hp: target.hp, by: player.name }));
+        target.ws.send(JSON.stringify({ type: 'damaged', hp: target.hp, damage: dmg, by: player.name }));
       }
       broadcast({ type: 'hp', id: target.id, hp: target.hp, alive: target.alive });
     } else if (msg.type === 'respawn') {

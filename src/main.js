@@ -27,17 +27,18 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#1d2f4a');
-scene.fog = new THREE.Fog('#26395a', 260, 900);
+// Crisp winter twilight sky + matching horizon fog (eliminates hard floating-island terrain edge!)
+scene.background = new THREE.Color('#47658a');
+scene.fog = new THREE.Fog('#47658a', 230, 560);
 
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 1600);
 const ORBIT_DEFAULT_POS = new THREE.Vector3(-260, 210, 260);
 camera.position.copy(ORBIT_DEFAULT_POS);
 scene.add(camera);
 
-const hemiLight = new THREE.HemisphereLight('#cfe3ff', '#4b5a6e', 1.15);
+const hemiLight = new THREE.HemisphereLight('#e4f0ff', '#64748b', 1.45);
 scene.add(hemiLight);
-const dirLight = new THREE.DirectionalLight('#eef4ff', 1.45);
+const dirLight = new THREE.DirectionalLight('#fff6e8', 1.75);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.set(2048, 2048);
 dirLight.shadow.bias = -0.0012;
@@ -79,8 +80,21 @@ const playArea = (() => {
 
 const minimap = createMinimap($('minimap-canvas'), mapData, playArea);
 
-// Falling snow follows the camera
-const SNOW_COUNT = 1600;
+// Falling snow follows the camera (soft circular snowflake sprite instead of hard squares!)
+const snowTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.55, 'rgba(240,248,255,0.75)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+})();
+const SNOW_COUNT = 1400;
 const snowPositions = new Float32Array(SNOW_COUNT * 3);
 for (let i = 0; i < SNOW_COUNT; i++) {
   snowPositions[i * 3] = (Math.random() - 0.5) * 220;
@@ -89,7 +103,10 @@ for (let i = 0; i < SNOW_COUNT; i++) {
 }
 const snowGeo = new THREE.BufferGeometry();
 snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
-const snowPoints = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.45, transparent: true, opacity: 0.85 }));
+const snowPoints = new THREE.Points(
+  snowGeo,
+  new THREE.PointsMaterial({ map: snowTex, color: '#ffffff', size: 0.72, transparent: true, opacity: 0.85, depthWrite: false, alphaTest: 0.04 })
+);
 scene.add(snowPoints);
 
 const orbitControls = new OrbitControls(camera, canvas);
