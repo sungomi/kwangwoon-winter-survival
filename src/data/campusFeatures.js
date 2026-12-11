@@ -15,7 +15,7 @@ export const PLAZA = {
   x: -5,
   z: 22,
   radius: 21, // 광운스퀘어 원형 광장 (Prism Park Central Sunken Plaza)
-  blend: 2.5,
+  blend: 9.0, // smooth walkable slope transition into surrounding campus (zero vertical earthquake cliffs!)
   lift: 0.35,
   // 4 sleek concentric granite & timber sunken steps
   rings: [8.0, 11.2, 14.4, 17.6],
@@ -36,16 +36,16 @@ export const AMPHITHEATER = {
   endAng: Math.PI * 0.44,
 };
 
-// Grand campus staircases ONLY where real elevation drops require stairs
+// Grand campus staircases: every endpoint lands flush on the plaza rim or real walkway (0.00m gap!)
 export const STAIRS = [
-  // NW: Real grand staircase between 복지관 and 80주년 기념관 climbing from 광운로 up to 광운스퀘어 (+7.9m)
-  { id: 'bokji-library-stairs', a: [-48, -14], b: [-22, 6], width: 9.5, toPlaza: true },
-  // 정문 → 복지관 밑 필로티 계단: climbs directly UNDERNEATH 복지관 from flat 정문 up to flat upper campus plaza!
-  { id: 'bokji-under-piloti', a: [-62, 43], b: [-45, 35], width: 9.5, toPlaza: true },
-  // North: 80주년 기념관 south forecourt up to 광운스퀘어 north rim (+3.2m)
-  { id: 'library-to-plaza', a: [-12, -9], b: [-9, 1], width: 8.5, toPlaza: true },
-  // East: 광운스퀘어 east rim climbing up to 비마관 plaza (+4.4m)
-  { id: 'plaza-to-bima', a: [16, 19], b: [42, 19], width: 9.0, fromPlaza: true },
+  // NW: Grand staircase between 복지관 and 80주년 기념관 climbing from 광운로 up to 광운스퀘어 NW rim (dist=20.2m)
+  { id: 'bokji-library-stairs', a: [-46, -12], b: [-19, 7], width: 9.0, toPlaza: true },
+  // West: Straight from 복지관 open piloti up to 광운스퀘어 west rim (dist=20.5m)
+  { id: 'bokji-to-plaza', a: [-42, 27], b: [-25, 24], width: 8.5, toPlaza: true },
+  // North: 80주년 기념관 south forecourt up to 광운스퀘어 north rim (dist=20.2m)
+  { id: 'library-to-plaza', a: [-12, -9], b: [-9, 2], width: 8.5, toPlaza: true },
+  // East: 광운스퀘어 east rim (dist=20.5m) climbing up to 비마관 plaza
+  { id: 'plaza-to-bima', a: [15, 20], b: [40, 20], width: 9.0, fromPlaza: true },
 ];
 
 // Raised planter terraces (cover + walls), stepping down to the south-east of the plaza

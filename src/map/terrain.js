@@ -46,13 +46,8 @@ function smooth01(t) {
   return t * t * (3 - 2 * t);
 }
 
-function plazaHeight(x, z, natural) {
+function plazaHeight(x, z, baseH) {
   const d = Math.hypot(x - PLAZA.x, z - PLAZA.z);
-  // Flat upper campus terrace between 복지관 inner edge (-45, 35) and 광운스퀘어 (-5, 22) ("그 위에는 그냥 평지야")
-  if (x >= -46 && x <= -18 && z >= 14 && z <= 46) {
-    const tBlend = Math.min(1, Math.max(0, (x + 46) / 4));
-    if (d > PLAZA.radius) return natural + (PLAZA_LEVEL - natural) * tBlend;
-  }
   if (d > PLAZA.radius + PLAZA.blend) return null;
   let h = PLAZA_LEVEL;
   // sunken centre: ring steps going down toward the middle
@@ -61,13 +56,12 @@ function plazaHeight(x, z, natural) {
     if (d < rings[i]) h = PLAZA_LEVEL - (rings.length - i) * PLAZA.ringStep;
   }
   if (d <= PLAZA.radius) return h;
-  // outer band: blend to natural ground, but if the ground falls away a lot keep a hard retaining edge
+  // Smooth continuous blend to surrounding terrain (eliminates vertical earthquake rips!)
   const t = smooth01((d - PLAZA.radius) / PLAZA.blend);
-  if (PLAZA_LEVEL - natural > 1.2) return t < 0.15 ? PLAZA_LEVEL : natural;
-  return PLAZA_LEVEL + (natural - PLAZA_LEVEL) * t;
+  return PLAZA_LEVEL + (baseH - PLAZA_LEVEL) * t;
 }
 
-// Pre-compute stair geometry (bottom/top heights refreshed after building pads are registered)
+// Pre-compute stair geometry (bottom/top heights refreshed AFTER BOTH building pads and roadbeds are registered!)
 export const STAIR_FLIGHTS = STAIRS.map((s) => {
   const [ax, az] = s.a;
   const [bx, bz] = s.b;
@@ -81,36 +75,46 @@ export const STAIR_FLIGHTS = STAIRS.map((s) => {
   return { ...s, ax, az, bx, bz, len, ux, uz, hA, hB, steps };
 });
 
-function refreshStairFlights() {
+function sampleBaseGroundWithoutStairs(x, z) {
+  const natural = getNaturalHeight(x, z);
+  const withPad = buildingPadHeight(x, z, natural);
+  const withRoad = roadBedHeight(x, z, withPad);
+  const p = plazaHeight(x, z, withRoad);
+  return p !== null ? p : withRoad;
+}
+
+export function refreshStairFlights() {
   for (const f of STAIR_FLIGHTS) {
-    const natA = getNaturalHeight(f.ax, f.az);
-    f.hA = f.fromPlaza ? PLAZA_LEVEL : buildingPadHeight(f.ax, f.az, natA);
-    const natB = getNaturalHeight(f.bx, f.bz);
-    f.hB = f.toPlaza ? PLAZA_LEVEL : buildingPadHeight(f.bx, f.bz, natB);
+    // Sample the EXACT final graded terrain height just outside both ends -> guaranteed 0.00m step gap!
+    f.hA = f.fromPlaza ? PLAZA_LEVEL : sampleBaseGroundWithoutStairs(f.ax, f.az);
+    f.hB = f.toPlaza ? PLAZA_LEVEL : sampleBaseGroundWithoutStairs(f.bx, f.bz);
     const rise = Math.abs(f.hB - f.hA);
-    // Architectural step count: ~17cm riser, capped so treads are crisp (~0.45-0.75m)
-    f.steps = Math.max(4, Math.min(32, Math.round(Math.max(rise / 0.17, f.len / 0.72))));
+    f.steps = Math.max(4, Math.min(34, Math.round(Math.max(rise / 0.17, f.len / 0.72))));
   }
 }
 
-function stairHeight(x, z, forMesh = false) {
+function stairHeight(x, z, baseH) {
   for (const f of STAIR_FLIGHTS) {
     const rx = x - f.ax;
     const rz = z - f.az;
     const along = rx * f.ux + rz * f.uz;
-    const across = -rx * f.uz + rz * f.ux;
-    if (along < -0.3 || along > f.len + 0.3 || Math.abs(across) > f.width / 2 + (forMesh ? 0.6 : 0)) continue;
+    const across = Math.abs(-rx * f.uz + rz * f.ux);
+    const halfW = f.width * 0.5;
+    const sideBlend = 3.5;
+    if (along < -0.5 || along > f.len + 0.5 || across > halfW + sideBlend) continue;
     const t = Math.max(0, Math.min(1, along / f.len));
     const rampY = f.hA + (f.hB - f.hA) * t;
-    // Depress raw terrain mesh vertices slightly under built 3D stairs so snow triangles NEVER poke through treads
-    return forMesh ? rampY - 0.28 : rampY;
+    if (across <= halfW) return rampY;
+    // Smooth side embankment blend (no jagged vertical trench beside stairs!)
+    const w = 1 - smooth01((across - halfW) / sideBlend);
+    return baseH + (rampY - baseH) * w;
   }
   return null;
 }
 
 /* ---------------------------- building pad grading ---------------------------- */
-const PAD_APRON = 4.2;
-const PAD_BLEND = 6.8;
+const PAD_APRON = 1.6;
+const PAD_BLEND = 10.0;
 const PAD_MARGIN = PAD_APRON + PAD_BLEND;
 const PAD_GRID_CELL = 24;
 let padGrid = new Map();
@@ -316,6 +320,8 @@ export function registerRoadBeds(roads) {
       }
     }
   }
+  // Recompute stair start/end heights AFTER BOTH building pads AND roadbeds are registered!
+  refreshStairFlights();
 }
 
 function roadBedHeight(x, z, baseH) {
@@ -348,24 +354,17 @@ function roadBedHeight(x, z, baseH) {
 }
 
 export function getTerrainHeight(x, z) {
-  const natural = getNaturalHeight(x, z);
-  const s = stairHeight(x, z, false);
-  if (s !== null) return s;
-  const p = plazaHeight(x, z, natural);
-  if (p !== null) return p;
-  const withPad = buildingPadHeight(x, z, natural);
-  return roadBedHeight(x, z, withPad);
+  const base = sampleBaseGroundWithoutStairs(x, z);
+  const s = stairHeight(x, z, base);
+  return s !== null ? s : base;
 }
 
-/** Height used for rendering the snowy ground mesh (depresses slightly under built 3D stairs/plaza to eliminate z-fighting spikes). */
+/** Height used for rendering the snowy ground mesh (matches getTerrainHeight smoothly with zero jagged trenches). */
 export function getTerrainMeshHeight(x, z) {
-  const natural = getNaturalHeight(x, z);
-  const s = stairHeight(x, z, true);
-  if (s !== null) return s;
-  const p = plazaHeight(x, z, natural);
-  if (p !== null) return p - 0.06;
-  const withPad = buildingPadHeight(x, z, natural);
-  return roadBedHeight(x, z, withPad);
+  const base = sampleBaseGroundWithoutStairs(x, z);
+  const s = stairHeight(x, z, base);
+  if (s !== null) return s - 0.04;
+  return base;
 }
 
 /* Snow ground mesh layout (PlaneGeometry(SIZE, SIZE, SEGMENTS, SEGMENTS) rotated flat) */
